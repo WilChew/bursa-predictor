@@ -334,6 +334,7 @@
       background: rgba(11, 18, 32, 0.65);
     }
     .signal-table-wrap { -webkit-overflow-scrolling: touch; }
+    .mobile-quick-nav { display: none; }
 
     /* Mobile Responsive Overrides */
     @media (max-width: 900px) {
@@ -345,43 +346,70 @@
 
     @media (max-width: 768px) {
       .topbar {
-        padding: 12px 14px;
-        gap: 10px;
-      }
-      .brand-title h1 { font-size: 0.98rem; }
-      .brand-sub { font-size: 0.72rem; }
-      .topbar-controls {
-        width: 100%;
+        position: static;
+        padding: 10px 14px;
         gap: 8px;
       }
+      .brand-icon { width: 32px; height: 32px; font-size: 13px; }
+      .brand-title h1 { font-size: 0.94rem; }
+      .brand-sub { font-size: 0.7rem; gap: 4px; }
+      .topbar-controls {
+        width: 100%;
+        gap: 6px;
+      }
       .quote-time {
-        font-size: 0.72rem;
-        padding: 5px 8px;
-        flex: 1 1 auto;
+        font-size: 0.7rem;
+        padding: 4px 8px;
+        flex: 1 1 48%;
       }
       .btn, .seg-btn {
         min-height: 40px;
       }
       .input-field {
-        font-size: 16px; /* Prevent iOS auto-zoom */
+        font-size: 16px;
         min-height: 42px;
       }
+      .mobile-quick-nav {
+        display: flex;
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        background: rgba(8, 13, 23, 0.94);
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid var(--border-strong);
+        padding: 8px 10px;
+        gap: 6px;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+      .mobile-nav-pill {
+        flex: 0 0 auto;
+        padding: 6px 11px;
+        border-radius: 999px;
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        color: var(--text-main);
+        font-size: 0.76rem;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+      }
       .signals-section, .journal-section {
-        padding: 12px 12px 0;
+        padding: 10px 10px 0;
         gap: 12px;
       }
       .workspace {
-        padding: 12px;
+        padding: 10px;
         gap: 12px;
       }
       .main-panel {
-        padding: 14px 12px;
+        padding: 12px 10px;
       }
       .journal-summary-bar {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
-        padding: 12px;
+        gap: 8px;
+        padding: 10px 12px;
       }
       .journal-stat {
         border-right: none;
@@ -389,14 +417,84 @@
         border-bottom: 1px dashed rgba(30, 45, 74, 0.7);
         padding-bottom: 6px;
       }
-      .journal-stat-val { font-size: 0.88rem; }
+      .journal-stat-val { font-size: 0.86rem; }
       .scanner-list { max-height: 360px; }
-      .detail-symbol { font-size: 1.25rem; }
-      .detail-price { font-size: 1.4rem; }
-      .kpi-val { font-size: 1.08rem; }
-      #mainChart { height: 340px; }
-      .signal-table th, .signal-table td { padding: 7px 8px; font-size: 0.75rem; }
-      .disclaimer-footer { padding: 12px 14px; font-size: 0.78rem; }
+      .detail-symbol { font-size: 1.2rem; }
+      .detail-price { font-size: 1.35rem; }
+      .kpi-val { font-size: 1.05rem; }
+      #mainChart { height: 320px; }
+      .disclaimer-footer { padding: 12px 14px; font-size: 0.76rem; }
+
+      /* Convert wide tables into clean native mobile cards */
+      .mobile-card-table {
+        display: block;
+      }
+      .mobile-card-table thead {
+        display: none;
+      }
+      .mobile-card-table tbody {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px;
+      }
+      .mobile-card-table tr.signal-row {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 6px 10px;
+        padding: 11px 12px;
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+      }
+      .mobile-card-table td {
+        border: none;
+        padding: 0;
+      }
+      /* Rank / Date badge */
+      .mobile-card-table td:nth-child(1) {
+        grid-column: 1 / -1;
+        font-size: 0.74rem;
+        color: var(--text-muted);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .mobile-card-table td:nth-child(1)::before {
+        content: attr(data-label);
+        color: var(--text-dim);
+        font-weight: 600;
+      }
+      /* Symbol + Name */
+      .mobile-card-table td:nth-child(2) {
+        grid-column: 1 / 2;
+        min-width: 0;
+      }
+      .mobile-card-table td:nth-child(2) > div:last-child {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 210px;
+      }
+      /* Price */
+      .mobile-card-table td:nth-child(3) {
+        grid-column: 2 / 3;
+        text-align: right;
+        font-size: 0.96rem;
+      }
+      /* Middle metric columns */
+      .mobile-card-table td:nth-child(n+4):not(:last-child) {
+        font-size: 0.76rem;
+      }
+      /* Last column (Sell Timing / Risk Reason / Auto Rule) full width */
+      .mobile-card-table td:last-child {
+        grid-column: 1 / -1;
+        padding-top: 6px;
+        margin-top: 2px;
+        border-top: 1px dashed rgba(44, 65, 104, 0.7);
+        min-width: 0;
+        white-space: normal;
+      }
     }
   </style>
 </head>
@@ -447,8 +545,16 @@
       </div>
     </header>
 
+    <nav class="mobile-quick-nav" aria-label="手机端快速跳转">
+      <a href="#bullishPanel" class="mobile-nav-pill">📈 看涨10</a>
+      <a href="#bearishPanel" class="mobile-nav-pill">📉 看跌10</a>
+      <a href="#journalSection" class="mobile-nav-pill">🤖 模拟账本</a>
+      <a href="#watchlistPanel" class="mobile-nav-pill">📋 全市场榜单</a>
+      <a href="#chartSection" class="mobile-nav-pill">📊 K线预测</a>
+    </nav>
+
     <section class="signals-section" aria-label="开盘前十大涨跌预测与卖出时机">
-      <div class="signal-panel">
+      <div class="signal-panel" id="bullishPanel">
         <div class="signal-panel-header">
           <div class="signal-panel-title">
             <span>📈 开盘前 Top 10 预测看涨股 & 卖出时机</span>
@@ -457,7 +563,7 @@
           <span class="mono" style="font-size:0.72rem;color:var(--text-muted);" id="bullishSignalTime">--</span>
         </div>
         <div class="signal-table-wrap">
-          <table class="signal-table">
+          <table class="signal-table mobile-card-table">
             <thead>
               <tr>
                 <th>#</th>
@@ -473,7 +579,7 @@
         </div>
       </div>
 
-      <div class="signal-panel">
+      <div class="signal-panel" id="bearishPanel">
         <div class="signal-panel-header">
           <div class="signal-panel-title">
             <span>📉 Top 10 预测即将下跌股（风险预警）</span>
@@ -482,7 +588,7 @@
           <span class="mono" style="font-size:0.72rem;color:var(--text-muted);" id="bearishSignalTime">--</span>
         </div>
         <div class="signal-table-wrap">
-          <table class="signal-table">
+          <table class="signal-table mobile-card-table">
             <thead>
               <tr>
                 <th>#</th>
@@ -499,7 +605,7 @@
       </div>
     </section>
 
-    <section class="journal-section" aria-label="每日1股全自动模拟账本">
+    <section class="journal-section" id="journalSection" aria-label="每日1股全自动模拟账本">
       <div class="signal-panel">
         <div class="signal-panel-header">
           <div class="signal-panel-title">
@@ -555,7 +661,7 @@
         </div>
 
         <div class="signal-table-wrap" style="max-height:260px;">
-          <table class="signal-table">
+          <table class="signal-table mobile-card-table">
             <thead>
               <tr>
                 <th>买入日期</th>
@@ -576,7 +682,7 @@
     </section>
 
     <main class="workspace">
-      <aside class="panel" aria-label="全市场潜力股扫描榜单">
+      <aside class="panel" id="watchlistPanel" aria-label="全市场潜力股扫描榜单">
         <div class="scanner-header">
           <div class="panel-title-row">
             <div class="panel-title">
@@ -597,7 +703,7 @@
         <div class="scanner-list" id="scannerList"></div>
       </aside>
 
-      <section class="panel main-panel" aria-label="单股深度走势与预测图表">
+      <section class="panel main-panel" id="chartSection" aria-label="单股深度走势与预测图表">
         <div id="errorBanner" class="alert-banner"></div>
         <div class="detail-header">
           <div>
@@ -807,9 +913,12 @@
         const sig = s.signals || {};
         const tr = document.createElement("tr");
         tr.className = "signal-row";
-        tr.addEventListener("click", () => selectStock(s.symbol));
+        tr.addEventListener("click", () => {
+          selectStock(s.symbol);
+          if (window.innerWidth <= 768) document.getElementById("chartSection").scrollIntoView({ behavior: "smooth" });
+        });
         tr.innerHTML = `
-          <td class="mono" style="font-weight:700;color:${idx < 3 ? "var(--warn)" : "var(--text-muted)"};">${idx + 1}</td>
+          <td class="mono" data-label="看涨排名 #" style="font-weight:700;color:${idx < 3 ? "var(--warn)" : "var(--text-muted)"};">${idx + 1}</td>
           <td><div class="mono" style="font-weight:700;">${s.symbol}</div><div style="font-size:0.72rem;color:var(--text-muted);">${s.name} · ${s.sector}</div></td>
           <td class="mono" style="font-weight:700;">${fmtPrice(s.price, s.currency)}</td>
           <td><span class="chg-badge chg-up">预计涨 ${sig.predicted_up_days ?? "--"} 天</span><div class="mono" style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">7日概率 ${sig.prob_up_7d ?? "--"}% · 至 ${sig.peak_date || "--"}</div></td>
@@ -825,10 +934,13 @@
         const sig = s.signals || {};
         const tr = document.createElement("tr");
         tr.className = "signal-row";
-        tr.addEventListener("click", () => selectStock(s.symbol));
+        tr.addEventListener("click", () => {
+          selectStock(s.symbol);
+          if (window.innerWidth <= 768) document.getElementById("chartSection").scrollIntoView({ behavior: "smooth" });
+        });
         const exp7 = sig.expected_return_7d ?? 0;
         tr.innerHTML = `
-          <td class="mono" style="font-weight:700;color:${idx < 3 ? "var(--down)" : "var(--text-muted)"};">${idx + 1}</td>
+          <td class="mono" data-label="预警排名 #" style="font-weight:700;color:${idx < 3 ? "var(--down)" : "var(--text-muted)"};">${idx + 1}</td>
           <td><div class="mono" style="font-weight:700;">${s.symbol}</div><div style="font-size:0.72rem;color:var(--text-muted);">${s.name} · ${s.sector}</div></td>
           <td class="mono" style="font-weight:700;">${fmtPrice(s.price, s.currency)}</td>
           <td><span class="chg-badge chg-down">${sig.prob_down_7d ?? "--"}%</span><div class="mono" style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">今日 ${sig.prob_down_1d ?? "--"}%</div></td>
@@ -898,7 +1010,10 @@
       records.forEach((r) => {
         const tr = document.createElement("tr");
         tr.className = "signal-row";
-        tr.addEventListener("click", () => selectStock(r.symbol));
+        tr.addEventListener("click", () => {
+          selectStock(r.symbol);
+          if (window.innerWidth <= 768) document.getElementById("chartSection").scrollIntoView({ behavior: "smooth" });
+        });
         const pnlClass = r.pnl_myr > 0 ? "chg-up" : r.pnl_myr < 0 ? "chg-down" : "chg-flat";
         const statusBadge = r.status === "CLOSED"
           ? `<span class="sector-tag">已自动卖出 (${r.sell_date || ""})</span>`
@@ -907,7 +1022,7 @@
           ? `<span class="mono" style="font-size:0.72rem;color:var(--text-muted);">持股&gt;1天 · 止盈 ${fmtPrice(r.target_sell_price)} · 止损 ${fmtPrice(r.stop_loss_price)} · ${r.predicted_up_days || 7}天到期</span>`
           : `<span style="font-size:0.74rem;color:var(--warn);font-weight:600;">${r.close_reason || "系统自动平仓"}</span>`;
         tr.innerHTML = `
-          <td class="mono">${r.buy_date}</td>
+          <td class="mono" data-label="买入日期">${r.buy_date}</td>
           <td><div class="mono" style="font-weight:700;">${r.symbol}</div><div style="font-size:0.7rem;color:var(--text-muted);">${r.name}</div></td>
           <td class="mono">${r.shares} 股</td>
           <td class="mono">${fmtPrice(r.buy_price)}</td>
