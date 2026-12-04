@@ -73,7 +73,7 @@ def main() -> None:
 
     results_map: dict[str, dict[str, Any]] = {}
     errors = 0
-    with ThreadPoolExecutor(max_workers=20) as executor:
+    with ThreadPoolExecutor(max_workers=10) as executor:
         future_map = {executor.submit(backend._process_symbol, sym, True): sym for sym in active_syms}
         for fut in as_completed(future_map):
             sym = future_map[fut]

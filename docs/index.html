@@ -324,6 +324,80 @@
 
     .alert-banner { padding: 9px 14px; border-radius: 8px; font-size: 0.82rem; background: var(--down-bg); border: 1px solid rgba(244, 63, 94, 0.35); color: #fda4af; display: none; }
     .disclaimer-footer { margin-top: auto; background: #0c1322; border-top: 1px solid var(--border-strong); padding: 14px 24px; text-align: center; font-size: 0.84rem; font-weight: 600; color: #fbbf24; }
+
+    .journal-daily-grid {
+      display: grid;
+      grid-template-columns: 1.1fr 1fr;
+      gap: 14px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(11, 18, 32, 0.65);
+    }
+    .signal-table-wrap { -webkit-overflow-scrolling: touch; }
+
+    /* Mobile Responsive Overrides */
+    @media (max-width: 900px) {
+      .journal-daily-grid {
+        grid-template-columns: 1fr;
+        padding: 10px 12px;
+      }
+    }
+
+    @media (max-width: 768px) {
+      .topbar {
+        padding: 12px 14px;
+        gap: 10px;
+      }
+      .brand-title h1 { font-size: 0.98rem; }
+      .brand-sub { font-size: 0.72rem; }
+      .topbar-controls {
+        width: 100%;
+        gap: 8px;
+      }
+      .quote-time {
+        font-size: 0.72rem;
+        padding: 5px 8px;
+        flex: 1 1 auto;
+      }
+      .btn, .seg-btn {
+        min-height: 40px;
+      }
+      .input-field {
+        font-size: 16px; /* Prevent iOS auto-zoom */
+        min-height: 42px;
+      }
+      .signals-section, .journal-section {
+        padding: 12px 12px 0;
+        gap: 12px;
+      }
+      .workspace {
+        padding: 12px;
+        gap: 12px;
+      }
+      .main-panel {
+        padding: 14px 12px;
+      }
+      .journal-summary-bar {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        padding: 12px;
+      }
+      .journal-stat {
+        border-right: none;
+        padding-right: 0;
+        border-bottom: 1px dashed rgba(30, 45, 74, 0.7);
+        padding-bottom: 6px;
+      }
+      .journal-stat-val { font-size: 0.88rem; }
+      .scanner-list { max-height: 360px; }
+      .detail-symbol { font-size: 1.25rem; }
+      .detail-price { font-size: 1.4rem; }
+      .kpi-val { font-size: 1.08rem; }
+      #mainChart { height: 340px; }
+      .signal-table th, .signal-table td { padding: 7px 8px; font-size: 0.75rem; }
+      .disclaimer-footer { padding: 12px 14px; font-size: 0.78rem; }
+    }
   </style>
 </head>
 <body>
@@ -344,7 +418,7 @@
         <button type="submit" class="btn btn-primary" id="unlockBtn" style="width:100%;">解锁进入看板</button>
       </form>
       <p style="font-size:0.74rem;color:var(--text-muted);text-align:center;line-height:1.5;">
-        AES-256-GCM 端到端加密保护 · GitHub Actions 交易日自动更新 4 次
+        AES-256-GCM 端到端加密保护 · GitHub Actions 交易时段每小时自动更新
       </p>
     </div>
   </div>
@@ -361,7 +435,7 @@
               <span class="status-dot"></span>
               <span id="marketStatusText">GitHub Actions 定时更新版</span>
             </span>
-            <span id="delayNote">每个交易日自动更新 4 次 (09:30 / 12:30 / 15:00 / 17:15 MYT)</span>
+            <span id="delayNote">交易时段每小时自动更新 (09:15-17:15 MYT)</span>
           </div>
         </div>
       </div>
@@ -462,7 +536,7 @@
           </div>
         </div>
 
-        <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:14px;padding:12px 16px;border-bottom:1px solid var(--border);background:rgba(11,18,32,0.65);">
+        <div class="journal-daily-grid">
           <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:8px;padding:8px;">
             <div style="font-size:0.76rem;color:var(--text-muted);margin-bottom:4px;font-weight:600;">📊 每日赚亏柱状 & 累计总赚亏曲线 (MYR)</div>
             <div id="journalDailyChart" style="width:100%;height:165px;"></div>
