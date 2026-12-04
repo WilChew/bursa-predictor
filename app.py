@@ -1,0 +1,1535 @@
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+import math
+import os
+import re
+import secrets
+import threading
+import time
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
+from typing import Any
+from urllib.parse import quote
+
+import numpy as np
+import pandas as pd
+import requests
+from bs4 import BeautifulSoup
+from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask_cors import CORS
+from requests.adapters import HTTPAdapter
+from sklearn.linear_model import Ridge
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+def _load_dotenv() -> None:
+    env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if not os.path.exists(env_path):
+        return
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            for line in f:
+                s = line.strip()
+                if not s or s.startswith("#") or "=" not in s:
+                    continue
+                k, v = s.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if k and k not in os.environ:
+                    os.environ[k] = v
+    except Exception as exc:
+        logger.warning("Failed to load .env: %s", exc)
+
+
+_load_dotenv()
+
+app = Flask(__name__)
+app.config["TEMPLATES_AUTO_RELOAD"] = True
+app.secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+CORS(app)
+
+DASHBOARD_PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "")
+CRON_SECRET = os.environ.get("CRON_SECRET", "")
+
+MYT = timezone(timedelta(hours=8))
+CACHE_TTL_SECONDS = 300  # 5-minute cache for individual stock data
+UNIVERSE_TTL_SECONDS = 3600  # 1-hour cache for Bursa full stock directory
+
+# Shared HTTP session with connection pooling for fast Yahoo Finance chart queries
+_http_session = requests.Session()
+_http_session.headers.update(
+    {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        )
+    }
+)
+_adapter = HTTPAdapter(pool_connections=32, pool_maxsize=32)
+_http_session.mount("https://", _adapter)
+_http_session.mount("http://", _adapter)
+
+FALLBACK_WATCHLIST: list[dict[str, Any]] = [
+    {"symbol": "^KLSE", "name": "FTSE Bursa Malaysia KLCI", "sector": "大盘指数", "pe_ratio": None, "dividend_yield": None, "klse_vol": 999999999},
+    {"symbol": "1155.KL", "name": "Maybank", "sector": "银行金融", "pe_ratio": None, "dividend_yield": None, "klse_vol": 10000000},
+    {"symbol": "1295.KL", "name": "Public Bank", "sector": "银行金融", "pe_ratio": None, "dividend_yield": None, "klse_vol": 9000000},
+    {"symbol": "1023.KL", "name": "CIMB Group", "sector": "银行金融", "pe_ratio": None, "dividend_yield": None, "klse_vol": 8500000},
+    {"symbol": "5347.KL", "name": "Tenaga Nasional", "sector": "公用事业", "pe_ratio": None, "dividend_yield": None, "klse_vol": 8000000},
+    {"symbol": "6742.KL", "name": "YTL Power", "sector": "能源基建", "pe_ratio": None, "dividend_yield": None, "klse_vol": 7500000},
+    {"symbol": "5398.KL", "name": "Gamuda", "sector": "建筑工程", "pe_ratio": None, "dividend_yield": None, "klse_vol": 7000000},
+    {"symbol": "0166.KL", "name": "Inari Amertron", "sector": "半导体", "pe_ratio": None, "dividend_yield": None, "klse_vol": 6500000},
+    {"symbol": "8869.KL", "name": "Press Metal", "sector": "工业金属", "pe_ratio": None, "dividend_yield": None, "klse_vol": 6000000},
+]
+
+SYMBOL_META: dict[str, dict[str, Any]] = {
+    item["symbol"]: {
+        "name": item["name"],
+        "sector": item["sector"],
+        "pe_ratio": item.get("pe_ratio"),
+        "dividend_yield": item.get("dividend_yield"),
+    }
+    for item in FALLBACK_WATCHLIST
+}
+
+_cache_lock = threading.Lock()
+_stock_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+_universe_lock = threading.Lock()
+_universe_cache: tuple[float, list[dict[str, Any]]] | None = None
+
+_scan_lock = threading.Lock()
+_scan_state: dict[str, Any] = {
+    "is_running": False,
+    "scanned": 0,
+    "total": 0,
+    "universe_total": 0,
+    "results": {},  # symbol -> summary dict
+    "errors_count": 0,
+    "last_started": 0.0,
+}
+
+JOURNAL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trade_journal.json")
+DAILY_STATS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "daily_pnl_history.json")
+_journal_lock = threading.Lock()
+
+NEWS_TTL_SECONDS = 600  # 10-minute cache for news feeds
+_news_lock = threading.Lock()
+_market_news_cache: tuple[float, dict[str, Any]] | None = None
+_stock_news_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+_POS_KEYWORDS = {
+    "surge", "jump", "rally", "gain", "rise", "soar", "beat", "profit", "growth",
+    "dividend", "upgrade", "buy", "outperform", "expand", "expansion", "contract",
+    "win", "record", "bullish", "strong", "rebound", "boost", "inflow", "inclusion",
+    "higher", "positive", "recovery", "award", "secure", "partnership", "breakout",
+}
+_NEG_KEYWORDS = {
+    "drop", "fall", "plunge", "slump", "loss", "miss", "downgrade", "sell", "cut",
+    "weak", "decline", "warning", "probe", "lawsuit", "default", "bearish", "outflow",
+    "risk", "tariff", "delay", "suspend", "lower", "negative", "drag", "concern",
+    "fine", "penalty", "retreat", "pressure", "shortfall", "deficit",
+}
+
+
+def _score_headline_sentiment(title: str) -> float:
+    """Return sentiment score in [-1.0, +1.0] for a financial news headline."""
+    words = re.findall(r"[a-z]+", title.lower())
+    if not words:
+        return 0.0
+    pos = sum(1 for w in words if w in _POS_KEYWORDS)
+    neg = sum(1 for w in words if w in _NEG_KEYWORDS)
+    if pos == 0 and neg == 0:
+        return 0.0
+    raw = (pos - neg) / max(1, pos + neg)
+    return float(max(-1.0, min(1.0, raw)))
+
+
+def _fetch_google_news_rss(query: str, limit: int = 40) -> list[dict[str, Any]]:
+    url = f"https://news.google.com/rss/search?q={quote(query)}&hl=en-MY&gl=MY&ceid=MY:en"
+    items: list[dict[str, Any]] = []
+    try:
+        resp = _http_session.get(url, timeout=8)
+        if resp.status_code != 200:
+            return []
+        root = ET.fromstring(resp.text)
+        for el in root.findall(".//item")[:limit]:
+            title = (el.findtext("title") or "").strip()
+            link = (el.findtext("link") or "").strip()
+            pub_date = (el.findtext("pubDate") or "").strip()
+            source_el = el.find("source")
+            source = source_el.text.strip() if source_el is not None and source_el.text else "Market News"
+            if not title:
+                continue
+            score = _score_headline_sentiment(title)
+            tag = "利好" if score > 0.1 else ("利空" if score < -0.1 else "中性")
+            items.append(
+                {
+                    "title": title,
+                    "link": link,
+                    "pub_date": pub_date[:16],
+                    "source": source,
+                    "score": round(score, 2),
+                    "tag": tag,
+                }
+            )
+    except Exception as exc:
+        logger.warning("News RSS fetch failed for %s: %s", query, exc)
+    return items
+
+
+def get_market_news_context(force: bool = False) -> dict[str, Any]:
+    """Fetch and score macro Bursa Malaysia market news (cached 10 minutes)."""
+    global _market_news_cache
+    now_ts = time.time()
+    with _news_lock:
+        if not force and _market_news_cache and (now_ts - _market_news_cache[0]) < NEWS_TTL_SECONDS:
+            return _market_news_cache[1]
+
+    headlines = _fetch_google_news_rss("Bursa Malaysia OR KLSE stock", limit=80)
+    scored = [h["score"] for h in headlines if h["score"] != 0]
+    macro_score = float(np.mean(scored)) if scored else 0.0
+    macro_score_100 = round(macro_score * 100.0, 1)
+    label = "偏多" if macro_score > 0.08 else ("偏空" if macro_score < -0.08 else "中性")
+
+    ctx = {
+        "macro_score": round(macro_score, 3),
+        "macro_score_100": macro_score_100,
+        "macro_label": label,
+        "headline_count": len(headlines),
+        "headlines": headlines,
+        "updated_at_myt": datetime.now(MYT).strftime("%H:%M MYT"),
+    }
+    with _news_lock:
+        _market_news_cache = (now_ts, ctx)
+    return ctx
+
+
+def get_stock_news_sentiment(
+    symbol: str,
+    name: str,
+    sector: str,
+    fetch_specific: bool = False,
+) -> dict[str, Any]:
+    """Combine macro Bursa news with stock/sector matched headlines."""
+    ctx = get_market_news_context()
+    macro_score = float(ctx["macro_score"])
+
+    code_num = symbol.replace(".KL", "").strip()
+    name_tokens = [tok.lower() for tok in re.split(r"[\s\-/&]+", name) if len(tok) >= 3]
+    sector_tokens = [tok.lower() for tok in re.split(r"[\s\-/&]+", sector) if len(tok) >= 4]
+
+    matched: list[dict[str, Any]] = []
+    for h in ctx["headlines"]:
+        t_low = h["title"].lower()
+        if (code_num.isdigit() and code_num in t_low) or any(tok in t_low for tok in name_tokens[:2]):
+            matched.append(h)
+
+    if fetch_specific and not symbol.startswith("^"):
+        now_ts = time.time()
+        with _news_lock:
+            cached = _stock_news_cache.get(symbol)
+        if cached and (now_ts - cached[0]) < NEWS_TTL_SECONDS:
+            specific = cached[1]
+        else:
+            q_name = name_tokens[0] if name_tokens else code_num
+            specific = _fetch_google_news_rss(f"{q_name} Bursa Malaysia", limit=6)
+            with _news_lock:
+                _stock_news_cache[symbol] = (now_ts, specific)
+        seen_titles = {m["title"] for m in matched}
+        for s_item in specific:
+            if s_item["title"] not in seen_titles:
+                matched.append(s_item)
+                seen_titles.add(s_item["title"])
+
+    # Also match sector headlines lightly if no company-specific news found
+    if not matched and sector_tokens:
+        for h in ctx["headlines"]:
+            t_low = h["title"].lower()
+            if any(tok in t_low for tok in sector_tokens[:2]):
+                matched.append(h)
+                if len(matched) >= 4:
+                    break
+
+    if matched:
+        stock_scores = [m["score"] for m in matched]
+        stock_sent = float(np.mean(stock_scores))
+        combined = 0.65 * stock_sent + 0.35 * macro_score
+    else:
+        combined = macro_score
+
+    combined_100 = round(combined * 100.0, 1)
+    label = "利好" if combined > 0.08 else ("利空" if combined < -0.08 else "中性")
+
+    return {
+        "score": round(combined, 3),
+        "score_100": combined_100,
+        "label": label,
+        "macro_score_100": ctx["macro_score_100"],
+        "macro_label": ctx["macro_label"],
+        "matched_count": len(matched),
+        "headlines": (matched if matched else ctx["headlines"])[:5],
+    }
+
+
+def normalize_symbol(raw_symbol: str) -> str:
+    """Normalize user-entered Bursa Malaysia ticker symbol."""
+    sym = raw_symbol.strip().upper()
+    if not sym:
+        return ""
+    if sym.startswith("^") or sym.endswith(".KL"):
+        return sym
+    if sym.isdigit() and len(sym) == 4:
+        return f"{sym}.KL"
+    return f"{sym}.KL"
+
+
+def get_bursa_market_status(now_myt: datetime | None = None) -> dict[str, Any]:
+    """Return Bursa Malaysia trading session status in MYT (UTC+8)."""
+    now = now_myt or datetime.now(MYT)
+    weekday = now.weekday()
+    hhmm = now.hour * 100 + now.minute
+
+    if weekday >= 5:
+        status = "休市 (周末)"
+        is_open = False
+    elif 900 <= hhmm < 1230:
+        status = "交易中 (早盘 09:00-12:30 MYT)"
+        is_open = True
+    elif 1230 <= hhmm < 1430:
+        status = "午间休市 (12:30-14:30 MYT)"
+        is_open = False
+    elif 1430 <= hhmm <= 1700:
+        status = "交易中 (午盘 14:30-17:00 MYT)"
+        is_open = True
+    else:
+        status = "盘后休市 (交易时段 09:00-12:30, 14:30-17:00 MYT)"
+        is_open = False
+
+    return {
+        "status_text": status,
+        "is_open": is_open,
+        "server_time_myt": now.strftime("%Y-%m-%d %H:%M:%S MYT"),
+        "delay_note": "免费行情数据源通常存在约 15 分钟延迟",
+    }
+
+
+def _safe_float(val: Any, decimals: int = 4) -> float | None:
+    if val is None:
+        return None
+    try:
+        num = float(val)
+        if math.isnan(num) or math.isinf(num):
+            return None
+        return round(num, decimals)
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_number(text: str) -> float | None:
+    cleaned = text.replace(",", "").replace("%", "").strip()
+    if not cleaned or cleaned in ("-", "N/A", "nan"):
+        return None
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def get_bursa_universe(force: bool = False) -> list[dict[str, Any]]:
+    """Fetch full Bursa Malaysia listed stocks directory (~1,100+ stocks) from KLSE Screener."""
+    global _universe_cache
+    now_ts = time.time()
+    with _universe_lock:
+        if not force and _universe_cache and (now_ts - _universe_cache[0]) < UNIVERSE_TTL_SECONDS:
+            return _universe_cache[1]
+
+    universe: list[dict[str, Any]] = [FALLBACK_WATCHLIST[0]]  # Always include ^KLSE benchmark
+    try:
+        resp = _http_session.get("https://www.klsescreener.com/v2/screener/quote_results", timeout=20)
+        resp.raise_for_status()
+        soup = BeautifulSoup(resp.text, "html.parser")
+        rows = soup.select("table tr.list")
+
+        parsed_items: list[dict[str, Any]] = []
+        seen = {"^KLSE"}
+        for row in rows:
+            tds = row.find_all("td")
+            if len(tds) < 13:
+                continue
+            name_raw = tds[0].get_text(" ", strip=True)
+            code_raw = tds[1].get_text(" ", strip=True)
+            sector_raw = tds[2].get_text(" ", strip=True)
+            vol_raw = _parse_number(tds[7].get_text(" ", strip=True)) or 0.0
+            pe_raw = _parse_number(tds[11].get_text(" ", strip=True))
+            dy_raw = _parse_number(tds[12].get_text(" ", strip=True))
+
+            if not code_raw or not code_raw.isdigit():
+                continue
+            sym = f"{code_raw.zfill(4)}.KL"
+            if sym in seen:
+                continue
+            seen.add(sym)
+
+            # Clean sector label (take first segment before comma)
+            sector = sector_raw.split(",")[0].strip() if sector_raw else "马股标的"
+            name_clean = name_raw.replace("[s]", "").strip()
+
+            item = {
+                "symbol": sym,
+                "name": name_clean or sym,
+                "sector": sector,
+                "pe_ratio": _safe_float(pe_raw, 2) if (pe_raw is not None and pe_raw > 0) else None,
+                "dividend_yield": _safe_float(dy_raw, 2) if (dy_raw is not None and dy_raw > 0) else None,
+                "klse_vol": vol_raw,
+            }
+            parsed_items.append(item)
+            SYMBOL_META[sym] = {
+                "name": item["name"],
+                "sector": item["sector"],
+                "pe_ratio": item["pe_ratio"],
+                "dividend_yield": item["dividend_yield"],
+            }
+
+        # Sort by trading volume descending so most active/liquid stocks are scanned first
+        parsed_items.sort(key=lambda x: x["klse_vol"], reverse=True)
+        universe.extend(parsed_items)
+        logger.info("Loaded full Bursa Malaysia universe: %d listed instruments.", len(universe))
+    except Exception as exc:
+        logger.warning("Failed to fetch full Bursa universe, using fallback list: %s", exc)
+        universe = list(FALLBACK_WATCHLIST)
+
+    with _universe_lock:
+        _universe_cache = (now_ts, universe)
+    return universe
+
+
+def _compute_rsi(series: pd.Series, period: int = 14) -> float:
+    if len(series) < period + 1:
+        return 50.0
+    delta = series.diff()
+    gain = delta.clip(lower=0).rolling(window=period).mean()
+    loss = (-delta.clip(upper=0)).rolling(window=period).mean()
+    last_gain = float(gain.iloc[-1]) if not pd.isna(gain.iloc[-1]) else 0.0
+    last_loss = float(loss.iloc[-1]) if not pd.isna(loss.iloc[-1]) else 0.0
+    if last_loss == 0:
+        return 75.0 if last_gain > 0 else 50.0
+    rs = last_gain / last_loss
+    return float(100.0 - (100.0 / (1.0 + rs)))
+
+
+def _fetch_chart_via_yahoo_api(symbol: str) -> tuple[pd.DataFrame, dict[str, Any], float]:
+    """Fetch 1y daily OHLCV and dividend events directly via pooled Yahoo chart endpoint."""
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1y&interval=1d&events=div"
+    resp = _http_session.get(url, timeout=10)
+    if resp.status_code != 200:
+        raise ValueError(f"{symbol} HTTP {resp.status_code}")
+
+    data = resp.json()
+    chart = data.get("chart") or {}
+    if chart.get("error"):
+        raise ValueError(f"{symbol}: {chart['error'].get('description', 'API error')}")
+
+    results = chart.get("result") or []
+    if not results:
+        raise ValueError(f"无法获取 {symbol} 的历史行情数据")
+
+    res0 = results[0]
+    meta = res0.get("meta") or {}
+    timestamps = res0.get("timestamp") or []
+    indicators = res0.get("indicators") or {}
+    quotes = (indicators.get("quote") or [{}])[0]
+
+    if not timestamps or not quotes.get("close"):
+        raise ValueError(f"{symbol} 无有效收盘价数据")
+
+    df = pd.DataFrame(
+        {
+            "Open": quotes.get("open"),
+            "High": quotes.get("high"),
+            "Low": quotes.get("low"),
+            "Close": quotes.get("close"),
+            "Volume": quotes.get("volume"),
+        },
+        index=pd.to_datetime(timestamps, unit="s", utc=True).tz_convert(MYT),
+    )
+    df = df.dropna(subset=["Close"]).copy()
+
+    # Sum trailing 12-month dividends if available
+    div_events = ((res0.get("events") or {}).get("dividends") or {})
+    trailing_divs = sum(float(ev.get("amount", 0) or 0) for ev in div_events.values())
+
+    return df, meta, trailing_divs
+
+
+def _fetch_raw_stock(symbol: str, force_refresh: bool = False) -> dict[str, Any]:
+    """Fetch 1y daily OHLCV and fundamentals with in-memory cache."""
+    now_ts = time.time()
+    if not force_refresh:
+        with _cache_lock:
+            cached = _stock_cache.get(symbol)
+            if cached and (now_ts - cached[0]) < CACHE_TTL_SECONDS:
+                return cached[1]
+
+    hist_1y, yf_meta, trailing_divs = _fetch_chart_via_yahoo_api(symbol)
+    if len(hist_1y) < 15:
+        raise ValueError(f"{symbol} 历史交易日数据不足（仅 {len(hist_1y)} 条）。")
+
+    hist_1y["MA5"] = hist_1y["Close"].rolling(window=5).mean()
+    hist_1y["MA20"] = hist_1y["Close"].rolling(window=20).mean()
+    hist_1y["MA60"] = hist_1y["Close"].rolling(window=60).mean()
+    hist = hist_1y.tail(130).copy()
+
+    meta = SYMBOL_META.get(symbol, {})
+    display_name = meta.get("name") or yf_meta.get("shortName") or yf_meta.get("longName") or symbol
+    sector = meta.get("sector") or "马股标的"
+
+    latest_close = float(hist["Close"].iloc[-1])
+    prev_close = float(hist["Close"].iloc[-2]) if len(hist) >= 2 else latest_close
+    change_pct = ((latest_close - prev_close) / prev_close * 100.0) if prev_close else 0.0
+
+    volumes = hist["Volume"].fillna(0).astype(float)
+    latest_vol = float(volumes.iloc[-1])
+    avg_vol_20 = float(volumes.tail(20).mean()) if len(volumes) >= 5 else latest_vol
+    volume_ratio = (latest_vol / avg_vol_20) if avg_vol_20 > 0 else 1.0
+
+    pe_ratio = meta.get("pe_ratio")
+    div_yield = meta.get("dividend_yield")
+    if div_yield is None and trailing_divs > 0 and latest_close > 0:
+        div_yield = round((trailing_divs / latest_close) * 100.0, 2)
+
+    currency = yf_meta.get("currency") or ("pts" if symbol.startswith("^") else "MYR")
+
+    records: list[dict[str, Any]] = []
+    for idx, row in hist.iterrows():
+        dt_str = idx.strftime("%Y-%m-%d")
+        records.append(
+            {
+                "date": dt_str,
+                "open": _safe_float(row["Open"], 4),
+                "high": _safe_float(row["High"], 4),
+                "low": _safe_float(row["Low"], 4),
+                "close": _safe_float(row["Close"], 4),
+                "volume": int(row["Volume"]) if not pd.isna(row["Volume"]) else 0,
+                "ma5": _safe_float(row["MA5"], 4),
+                "ma20": _safe_float(row["MA20"], 4),
+                "ma60": _safe_float(row["MA60"], 4),
+            }
+        )
+
+    last_bar_date = records[-1]["date"]
+    rsi_14 = _compute_rsi(hist["Close"], 14)
+
+    payload = {
+        "symbol": symbol,
+        "name": display_name,
+        "sector": sector,
+        "currency": currency,
+        "price": round(latest_close, 4),
+        "prev_close": round(prev_close, 4),
+        "change_pct": round(change_pct, 2),
+        "volume": int(latest_vol),
+        "avg_vol_20": int(avg_vol_20),
+        "volume_ratio": round(volume_ratio, 2),
+        "pe_ratio": pe_ratio,
+        "dividend_yield": div_yield,
+        "rsi_14": round(rsi_14, 1),
+        "last_bar_date": last_bar_date,
+        "fetched_at_myt": datetime.now(MYT).strftime("%Y-%m-%d %H:%M:%S MYT"),
+        "history": records,
+        "_close_series": hist["Close"].to_numpy(dtype=float),
+        "_ma5": _safe_float(hist["MA5"].iloc[-1], 4),
+        "_ma20": _safe_float(hist["MA20"].iloc[-1], 4),
+        "_ma60": _safe_float(hist["MA60"].iloc[-1], 4),
+    }
+
+    with _cache_lock:
+        _stock_cache[symbol] = (now_ts, payload)
+
+    return payload
+
+
+def run_forecast_model(
+    close_prices: np.ndarray,
+    symbol: str,
+    horizon_days: int = 30,
+    trend_adj_pct: float = 0.0,
+    vol_mult: float = 1.0,
+    n_paths: int = 200,
+    news_sentiment: float = 0.0,
+) -> dict[str, Any]:
+    """Combine Ridge regression trend extrapolation with Monte Carlo GBM simulation."""
+    s0 = float(close_prices[-1])
+    log_prices = np.log(np.maximum(close_prices, 1e-6))
+    daily_log_returns = np.diff(log_prices)
+
+    hist_sigma = float(np.std(daily_log_returns, ddof=1)) if len(daily_log_returns) > 2 else 0.015
+    hist_sigma = max(hist_sigma, 0.004)
+    adj_sigma = hist_sigma * max(0.2, min(3.5, vol_mult))
+
+    # Short-term 20-day Ridge slope + Medium-term 45-day Ridge trend
+    win_med = min(45, len(log_prices))
+    y_med = log_prices[-win_med:]
+    x_med = np.arange(win_med, dtype=float).reshape(-1, 1)
+    ridge_med = Ridge(alpha=10.0)
+    ridge_med.fit(np.hstack([x_med, (x_med / max(win_med, 1)) ** 2]), y_med)
+    fut_med = np.arange(win_med, win_med + horizon_days, dtype=float).reshape(-1, 1)
+    med_preds = ridge_med.predict(np.hstack([fut_med, (fut_med / max(win_med, 1)) ** 2]))
+    med_daily_drift = float((med_preds[-1] - y_med[-1]) / max(horizon_days, 1))
+
+    win_short = min(20, len(log_prices))
+    y_short = log_prices[-win_short:]
+    x_short = np.arange(win_short, dtype=float).reshape(-1, 1)
+    ridge_short = Ridge(alpha=4.0)
+    ridge_short.fit(x_short, y_short)
+    short_daily_drift = float(ridge_short.coef_[0])
+
+    ridge_daily_drift = float(np.clip(0.65 * short_daily_drift + 0.35 * med_daily_drift, -0.015, 0.015))
+
+    hist_daily_drift = float(np.mean(daily_log_returns[-20:])) if len(daily_log_returns) > 0 else 0.0
+    hist_daily_drift = float(np.clip(hist_daily_drift, -0.010, 0.010))
+
+    # Moving average regime alignment boost
+    ma5_val = float(np.mean(close_prices[-min(5, len(close_prices)):]))
+    ma20_val = float(np.mean(close_prices[-min(20, len(close_prices)):]))
+    ma_boost = 0.0
+    if s0 > ma5_val > ma20_val:
+        ma_boost = 0.003
+    elif s0 < ma5_val < ma20_val:
+        ma_boost = -0.003
+
+    news_daily_drift = float(np.clip(news_sentiment, -1.0, 1.0)) * 0.004
+    base_daily_drift = (0.60 * ridge_daily_drift + 0.40 * hist_daily_drift) + ma_boost + news_daily_drift
+    sandbox_daily_drift = (trend_adj_pct / 100.0) / 252.0
+
+    # Gentle RSI-aware decay so strong trends sustain 75-90% probability while peaking across 2-7 days
+    rsi_now = _compute_rsi(pd.Series(close_prices), 14)
+    if rsi_now >= 72:
+        tau_days = 4.5
+    elif rsi_now >= 60:
+        tau_days = 6.5
+    elif rsi_now >= 45:
+        tau_days = 9.0
+    else:
+        tau_days = 5.5
+
+    t_steps = np.arange(1, horizon_days + 1, dtype=float)
+    decay_weights = np.exp(-(t_steps - 1.0) / tau_days)
+    daily_drift_curve = (base_daily_drift * decay_weights) + sandbox_daily_drift
+
+    seed = abs(hash((symbol, round(trend_adj_pct, 2), round(vol_mult, 2)))) % (2**32)
+    rng = np.random.default_rng(seed)
+
+    shocks = rng.normal(loc=0.0, scale=1.0, size=(n_paths, horizon_days))
+    drift_term = daily_drift_curve.reshape(1, -1) - 0.5 * (adj_sigma ** 2)
+    step_returns = drift_term + adj_sigma * shocks
+    cum_log_returns = np.cumsum(step_returns, axis=1)
+    paths = s0 * np.exp(cum_log_returns)
+
+    p10_arr = np.percentile(paths, 10, axis=0)
+    p50_arr = np.percentile(paths, 50, axis=0)
+    p90_arr = np.percentile(paths, 90, axis=0)
+
+    future_dates: list[str] = []
+    cur_dt = datetime.now(MYT).date()
+    while len(future_dates) < horizon_days:
+        cur_dt += timedelta(days=1)
+        if cur_dt.weekday() < 5:
+            future_dates.append(cur_dt.strftime("%Y-%m-%d"))
+
+    series = []
+    for i in range(horizon_days):
+        series.append(
+            {
+                "date": future_dates[i],
+                "median": round(float(p50_arr[i]), 4),
+                "p10": round(float(p10_arr[i]), 4),
+                "p90": round(float(p90_arr[i]), 4),
+            }
+        )
+
+    horizons_summary: dict[str, dict[str, Any]] = {}
+    for h in (1, 7, 14, 30):
+        idx = min(h, horizon_days) - 1
+        end_prices = paths[:, idx]
+        prob_up = float(np.mean(end_prices > s0) * 100.0)
+        med = float(p50_arr[idx])
+        p10 = float(p10_arr[idx])
+        p75 = float(np.percentile(end_prices, 75))
+        p90 = float(p90_arr[idx])
+        exp_ret = (med - s0) / s0 * 100.0
+        horizons_summary[str(h)] = {
+            "days": h,
+            "prob_up": round(prob_up, 1),
+            "median_price": round(med, 4),
+            "expected_return_pct": round(exp_ret, 2),
+            "p10_price": round(p10, 4),
+            "p75_price": round(p75, 4),
+            "p90_price": round(p90, 4),
+        }
+
+    # Focus peak detection strictly within the 7-day trading window (1..7 days)
+    win_7 = min(7, horizon_days)
+    p50_7d = p50_arr[:win_7]
+    peak_idx = int(np.argmax(p50_7d))
+    peak_day = peak_idx + 1
+    peak_date = future_dates[peak_idx]
+    peak_price = round(float(p50_7d[peak_idx]), 4)
+    peak_gain_pct = round((peak_price - s0) / s0 * 100.0, 2)
+
+    return {
+        "n_paths": n_paths,
+        "daily_volatility_pct": round(adj_sigma * 100.0, 2),
+        "annualized_volatility_pct": round(adj_sigma * math.sqrt(252) * 100.0, 2),
+        "ridge_daily_drift_pct": round(ridge_daily_drift * 100.0, 3),
+        "news_daily_drift_pct": round(news_daily_drift * 100.0, 3),
+        "peak_day": peak_day,
+        "peak_date": peak_date,
+        "peak_price": peak_price,
+        "peak_gain_pct": peak_gain_pct,
+        "series": series,
+        "horizons": horizons_summary,
+    }
+
+
+def compute_potential_score(stock_data: dict[str, Any], forecast: dict[str, Any]) -> dict[str, Any]:
+    """Compute 0-100 multi-factor potential score."""
+    price = stock_data["price"]
+    ma5 = stock_data["_ma5"]
+    ma20 = stock_data["_ma20"]
+    ma60 = stock_data["_ma60"]
+    vol_ratio = stock_data["volume_ratio"]
+    rsi_14 = stock_data["rsi_14"]
+    closes = stock_data["_close_series"]
+
+    ma_score = 0.0
+    if ma5 and price > ma5:
+        ma_score += 7.0
+    if ma20 and price > ma20:
+        ma_score += 8.0
+    if ma60 and price > ma60:
+        ma_score += 5.0
+    if ma5 and ma20 and ma5 > ma20:
+        ma_score += 5.0
+
+    vol_score = float(np.clip((vol_ratio - 0.5) / 1.7 * 20.0, 2.0, 20.0))
+
+    ret_20d = ((closes[-1] - closes[-min(21, len(closes))]) / closes[-min(21, len(closes))]) * 100.0
+    ret_component = float(np.clip((ret_20d + 5.0) / 18.0 * 15.0, 0.0, 15.0))
+    if 48 <= rsi_14 <= 68:
+        rsi_component = 10.0
+    elif 38 <= rsi_14 < 48 or 68 < rsi_14 <= 78:
+        rsi_component = 6.5
+    else:
+        rsi_component = 3.0
+    mom_score = ret_component + rsi_component
+
+    h30 = forecast["horizons"]["30"]
+    exp_ret_30 = h30["expected_return_pct"]
+    prob_up_30 = h30["prob_up"]
+    ret_model_pts = float(np.clip((exp_ret_30 + 3.0) / 12.0 * 18.0, 0.0, 18.0))
+    prob_pts = float(np.clip((prob_up_30 - 35.0) / 40.0 * 12.0, 0.0, 12.0))
+    model_score = ret_model_pts + prob_pts
+
+    total = round(min(100.0, max(0.0, ma_score + vol_score + mom_score + model_score)), 1)
+
+    return {
+        "total": total,
+        "breakdown": {
+            "ma_trend": round(ma_score, 1),
+            "volume_surge": round(vol_score, 1),
+            "momentum": round(mom_score, 1),
+            "model_forecast": round(model_score, 1),
+        },
+    }
+
+
+def compute_trade_signals(raw: dict[str, Any], forecast: dict[str, Any], score: dict[str, Any]) -> dict[str, Any]:
+    """Compute pre-market bullish sell-timing targets and bearish risk signals."""
+    price = float(raw["price"])
+    rsi_14 = float(raw["rsi_14"])
+    ma20 = raw["_ma20"]
+    ma5 = raw["_ma5"]
+    daily_vol = float(forecast["daily_volatility_pct"]) / 100.0
+
+    h1 = forecast["horizons"]["1"]
+    h7 = forecast["horizons"]["7"]
+    h14 = forecast["horizons"]["14"]
+
+    prob_up_1d = float(h1["prob_up"])
+    prob_down_1d = round(100.0 - prob_up_1d, 1)
+    prob_up_7d = float(h7["prob_up"])
+    prob_down_7d = round(100.0 - prob_up_7d, 1)
+    prob_up_14d = float(h14["prob_up"])
+
+    predicted_up_days = int(forecast.get("peak_day", 1))
+    peak_date = str(forecast.get("peak_date", ""))
+    peak_price = float(forecast.get("peak_price", price))
+
+    min_target = price * 1.015
+    target_sell_price = round(max(min_target, peak_price, float(h7.get("p75_price", h7["p90_price"]))), 3)
+    target_gain_pct = round((target_sell_price - price) / price * 100.0, 2)
+
+    stop_pct = min(0.05, max(0.018, daily_vol * 1.8))
+    stop_loss_price = round(price * (1.0 - stop_pct), 3)
+
+    if predicted_up_days >= 2:
+        sell_timing = (
+            f"7天内波段：预计上涨约 {predicted_up_days} 个交易日（至 {peak_date} 附近），"
+            f"目标 {target_sell_price:.3f} (+{target_gain_pct}%) 自动止盈"
+        )
+    else:
+        sell_timing = f"短线波动：建议观察是否站稳 {price:.3f}，跌破 {stop_loss_price:.3f} 止损"
+
+    reasons: list[str] = []
+    if ma20 and price < ma20:
+        reasons.append("股价位于 MA20 下方")
+    if ma5 and ma20 and ma5 < ma20:
+        reasons.append("MA5 死叉 MA20")
+    if h7["expected_return_pct"] < 0:
+        reasons.append(f"7日模型预期 {h7['expected_return_pct']}%")
+    if rsi_14 < 42:
+        reasons.append(f"动能偏弱(RSI {rsi_14:.0f})")
+    elif rsi_14 > 74:
+        reasons.append(f"高位超买回调风险(RSI {rsi_14:.0f})")
+    bearish_reason = " · ".join(reasons[:2]) if reasons else "短期下行概率占优，建议回避或逢高减仓"
+
+    bullish_rank_score = round(
+        prob_up_7d * 0.45 + prob_up_14d * 0.25 + float(score["total"]) * 0.30,
+        2,
+    )
+    bearish_rank_score = round(
+        prob_down_7d * 0.45 + prob_down_1d * 0.35 + (100.0 - float(score["total"])) * 0.20,
+        2,
+    )
+
+    return {
+        "prob_up_1d": prob_up_1d,
+        "prob_down_1d": prob_down_1d,
+        "prob_up_7d": prob_up_7d,
+        "prob_down_7d": prob_down_7d,
+        "prob_up_14d": prob_up_14d,
+        "predicted_up_days": predicted_up_days,
+        "peak_date": peak_date,
+        "expected_return_1d": h1["expected_return_pct"],
+        "expected_return_7d": h7["expected_return_pct"],
+        "p10_price_7d": round(float(h7["p10_price"]), 3),
+        "target_sell_price": target_sell_price,
+        "target_gain_pct": target_gain_pct,
+        "stop_loss_price": stop_loss_price,
+        "sell_timing": sell_timing,
+        "bearish_reason": bearish_reason,
+        "bullish_rank_score": bullish_rank_score,
+        "bearish_rank_score": bearish_rank_score,
+    }
+
+
+def _build_summary_item(
+    raw: dict[str, Any],
+    forecast: dict[str, Any],
+    score: dict[str, Any],
+    news_info: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    h30 = forecast["horizons"]["30"]
+    signals = compute_trade_signals(raw, forecast, score)
+    return {
+        "symbol": raw["symbol"],
+        "name": raw["name"],
+        "sector": raw["sector"],
+        "currency": raw["currency"],
+        "price": raw["price"],
+        "change_pct": raw["change_pct"],
+        "volume": raw["volume"],
+        "avg_vol_20": raw["avg_vol_20"],
+        "volume_ratio": raw["volume_ratio"],
+        "pe_ratio": raw["pe_ratio"],
+        "dividend_yield": raw["dividend_yield"],
+        "rsi_14": raw["rsi_14"],
+        "last_bar_date": raw["last_bar_date"],
+        "fetched_at_myt": raw["fetched_at_myt"],
+        "potential_score": score["total"],
+        "score_breakdown": score["breakdown"],
+        "expected_return_30d": h30["expected_return_pct"],
+        "prob_up_30d": h30["prob_up"],
+        "news_sentiment": news_info or {"score_100": 0.0, "label": "中性", "matched_count": 0},
+        "signals": signals,
+    }
+
+
+def _process_symbol(sym: str, force: bool = False) -> dict[str, Any]:
+    raw = _fetch_raw_stock(sym, force_refresh=force)
+    news_info = get_stock_news_sentiment(sym, raw["name"], raw["sector"], fetch_specific=False)
+    forecast = run_forecast_model(
+        raw["_close_series"],
+        sym,
+        news_sentiment=float(news_info["score"]),
+    )
+    score = compute_potential_score(raw, forecast)
+    return _build_summary_item(raw, forecast, score, news_info)
+
+
+def _run_background_full_scan(remaining_symbols: list[str], force: bool) -> None:
+    """Scan remaining active Bursa Malaysia symbols in background batches."""
+    batch_size = 48
+    try:
+        for i in range(0, len(remaining_symbols), batch_size):
+            batch = remaining_symbols[i : i + batch_size]
+            batch_results: dict[str, dict[str, Any]] = {}
+            batch_errors = 0
+            with ThreadPoolExecutor(max_workers=16) as executor:
+                future_map = {executor.submit(_process_symbol, sym, force): sym for sym in batch}
+                for fut in as_completed(future_map):
+                    sym = future_map[fut]
+                    try:
+                        batch_results[sym] = fut.result()
+                    except Exception:
+                        batch_errors += 1
+
+            with _scan_lock:
+                _scan_state["results"].update(batch_results)
+                _scan_state["scanned"] += len(batch)
+                _scan_state["errors_count"] += batch_errors
+    finally:
+        with _scan_lock:
+            _scan_state["is_running"] = False
+        logger.info("Full-market Bursa scan completed: %d valid stocks.", len(_scan_state["results"]))
+
+
+def _ensure_full_market_scan(extra_symbols: list[str], force: bool = False) -> None:
+    """Start or reuse full-market scan; first 60 active stocks load synchronously (~3s)."""
+    now_ts = time.time()
+    with _scan_lock:
+        is_running = _scan_state["is_running"]
+        last_started = _scan_state["last_started"]
+        has_results = len(_scan_state["results"]) > 0
+
+    if not force and (is_running or (has_results and (now_ts - last_started) < CACHE_TTL_SECONDS)):
+        # Ensure any custom extra_symbols are also scanned if missing
+        missing_extras = [s for s in extra_symbols if s not in _scan_state["results"]]
+        if missing_extras:
+            with ThreadPoolExecutor(max_workers=8) as executor:
+                for fut in as_completed({executor.submit(_process_symbol, s, False): s for s in missing_extras}):
+                    try:
+                        item = fut.result()
+                        with _scan_lock:
+                            _scan_state["results"][item["symbol"]] = item
+                    except Exception:
+                        pass
+        return
+
+    universe = get_bursa_universe(force=force)
+    # Filter to active stocks (klse_vol > 0) or benchmark/extra_symbols so dormant 0-vol stocks don't stall scan
+    active_syms = [
+        item["symbol"]
+        for item in universe
+        if item["symbol"] == "^KLSE" or item.get("klse_vol", 0) > 0
+    ]
+    seen = set(active_syms)
+    for es in extra_symbols:
+        if es and es not in seen:
+            seen.add(es)
+            active_syms.insert(1, es)
+
+    initial_batch = active_syms[:60]
+    remaining_batch = active_syms[60:]
+
+    with _scan_lock:
+        _scan_state["is_running"] = bool(remaining_batch)
+        _scan_state["scanned"] = 0
+        _scan_state["total"] = len(active_syms)
+        _scan_state["universe_total"] = len(universe)
+        _scan_state["results"] = {}
+        _scan_state["errors_count"] = 0
+        _scan_state["last_started"] = now_ts
+
+    # Synchronously scan top 60 most active stocks so UI renders immediately
+    init_results: dict[str, dict[str, Any]] = {}
+    init_errors = 0
+    with ThreadPoolExecutor(max_workers=16) as executor:
+        future_map = {executor.submit(_process_symbol, sym, force): sym for sym in initial_batch}
+        for fut in as_completed(future_map):
+            try:
+                item = fut.result()
+                init_results[item["symbol"]] = item
+            except Exception:
+                init_errors += 1
+
+    with _scan_lock:
+        _scan_state["results"].update(init_results)
+        _scan_state["scanned"] = len(initial_batch)
+        _scan_state["errors_count"] += init_errors
+
+    if remaining_batch:
+        t = threading.Thread(
+            target=_run_background_full_scan,
+            args=(remaining_batch, force),
+            daemon=True,
+        )
+        t.start()
+
+
+def _is_authenticated() -> bool:
+    if not DASHBOARD_PASSWORD:
+        return True
+    if session.get("authenticated") is True:
+        return True
+    cron_hdr = request.headers.get("X-Cron-Secret", "")
+    if CRON_SECRET and cron_hdr and hmac.compare_digest(cron_hdr, CRON_SECRET):
+        return True
+    return False
+
+
+@app.before_request
+def _require_password_gate() -> Any:
+    if not DASHBOARD_PASSWORD:
+        return None
+    if request.path in ("/login", "/logout", "/api/health"):
+        return None
+    if _is_authenticated():
+        return None
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "未解锁：请先输入访问密码"}), 401
+    return redirect(url_for("login_page"))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login_page() -> Any:
+    if not DASHBOARD_PASSWORD or session.get("authenticated") is True:
+        return redirect(url_for("index"))
+
+    error = None
+    if request.method == "POST":
+        pw = request.form.get("password", "")
+        if pw and hmac.compare_digest(pw, DASHBOARD_PASSWORD):
+            session.permanent = False
+            session["authenticated"] = True
+            return redirect(url_for("index"))
+        error = "密码错误，请重新输入。"
+
+    return render_template("login.html", error=error)
+
+
+@app.route("/logout")
+def logout_page() -> Any:
+    session.clear()
+    return redirect(url_for("login_page"))
+
+
+@app.route("/")
+def index() -> str:
+    return render_template("index.html")
+
+
+@app.route("/api/health")
+def health() -> Any:
+    return jsonify({"status": "ok", "market": get_bursa_market_status()})
+
+
+@app.route("/api/scan")
+def scan_watchlist() -> Any:
+    raw_symbols = request.args.get("symbols", "")
+    force = request.args.get("force", "false").lower() == "true"
+
+    extra_symbols: list[str] = []
+    if raw_symbols.strip():
+        for s in raw_symbols.split(","):
+            norm = normalize_symbol(s)
+            if norm:
+                extra_symbols.append(norm)
+
+    _ensure_full_market_scan(extra_symbols, force=force)
+
+    with _scan_lock:
+        all_results = list(_scan_state["results"].values())
+        progress = {
+            "is_running": _scan_state["is_running"],
+            "scanned": _scan_state["scanned"],
+            "total": _scan_state["total"],
+            "universe_total": _scan_state["universe_total"],
+            "valid_count": len(all_results),
+        }
+
+    all_results.sort(key=lambda x: x["potential_score"], reverse=True)
+
+    # Filter liquid stocks (price >= 0.05 MYR and 20d avg volume >= 50,000) for Top 10 signals
+    liquid_indiv = [
+        s
+        for s in all_results
+        if not s["symbol"].startswith("^") and s["price"] >= 0.05 and s.get("avg_vol_20", 0) >= 50000
+    ]
+    if len(liquid_indiv) < 20:
+        liquid_indiv = [s for s in all_results if not s["symbol"].startswith("^")]
+
+    # Only include 2-7 day bullish stocks in Top 10 Bullish
+    bullish_candidates = [
+        s
+        for s in liquid_indiv
+        if 2 <= s["signals"]["predicted_up_days"] <= 7 and s["signals"]["expected_return_7d"] > 0
+    ]
+    if len(bullish_candidates) < 10:
+        bullish_candidates = [
+            s for s in liquid_indiv if 2 <= s["signals"]["predicted_up_days"] <= 7
+        ]
+
+    top_bullish = sorted(
+        bullish_candidates,
+        key=lambda x: x["signals"]["bullish_rank_score"],
+        reverse=True,
+    )[:10]
+    top_bearish = sorted(
+        liquid_indiv,
+        key=lambda x: x["signals"]["bearish_rank_score"],
+        reverse=True,
+    )[:10]
+
+    # Auto-buy today's Top 10 (1 share each) and auto-evaluate/sell existing holdings once scan completes
+    if not progress["is_running"] and top_bullish:
+        _auto_record_daily_if_empty(top_bullish)
+        bearish_syms = {s["symbol"] for s in top_bearish}
+        _auto_evaluate_and_sell(bearish_syms)
+
+    news_ctx = get_market_news_context(force=force)
+
+    return jsonify(
+        {
+            "market": get_bursa_market_status(),
+            "count": len(all_results),
+            "scan_progress": progress,
+            "news_summary": {
+                "macro_score_100": news_ctx["macro_score_100"],
+                "macro_label": news_ctx["macro_label"],
+                "headline_count": news_ctx["headline_count"],
+                "updated_at_myt": news_ctx["updated_at_myt"],
+                "headlines": news_ctx["headlines"][:6],
+            },
+            "stocks": all_results,
+            "top_bullish": top_bullish,
+            "top_bearish": top_bearish,
+            "errors": [],
+        }
+    )
+
+
+def _load_journal_unlocked() -> list[dict[str, Any]]:
+    if not os.path.exists(JOURNAL_FILE):
+        return []
+    try:
+        with open(JOURNAL_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, list) else []
+    except Exception as exc:
+        logger.warning("Failed to read trade_journal.json: %s", exc)
+        return []
+
+
+def _save_journal_unlocked(records: list[dict[str, Any]]) -> None:
+    with open(JOURNAL_FILE, "w", encoding="utf-8") as f:
+        json.dump(records, f, ensure_ascii=False, indent=2)
+
+
+def _record_picks_for_today(picks: list[dict[str, Any]]) -> int:
+    """Record 1 share per pick for today (MYT), deduplicated by (buy_date, symbol)."""
+    today_str = datetime.now(MYT).strftime("%Y-%m-%d")
+    added = 0
+    with _journal_lock:
+        records = _load_journal_unlocked()
+        existing_keys = {(r.get("buy_date"), r.get("symbol")) for r in records}
+        for s in picks:
+            sym = s["symbol"]
+            if (today_str, sym) in existing_keys:
+                continue
+            sig = s.get("signals") or {}
+            records.append(
+                {
+                    "id": f"{today_str}_{sym}",
+                    "buy_date": today_str,
+                    "symbol": sym,
+                    "name": s.get("name", sym),
+                    "sector": s.get("sector", "马股标的"),
+                    "shares": 1,
+                    "buy_price": round(float(s["price"]), 4),
+                    "target_sell_price": sig.get("target_sell_price"),
+                    "stop_loss_price": sig.get("stop_loss_price"),
+                    "predicted_up_days": sig.get("predicted_up_days"),
+                    "status": "HOLDING",
+                    "sell_date": None,
+                    "sell_price": None,
+                }
+            )
+            existing_keys.add((today_str, sym))
+            added += 1
+        if added > 0:
+            _save_journal_unlocked(records)
+    return added
+
+
+def _auto_record_daily_if_empty(top_bullish: list[dict[str, Any]]) -> None:
+    today_str = datetime.now(MYT).strftime("%Y-%m-%d")
+    with _journal_lock:
+        records = _load_journal_unlocked()
+        has_today = any(r.get("buy_date") == today_str for r in records)
+    if not has_today:
+        _record_picks_for_today(top_bullish)
+
+
+def _auto_evaluate_and_sell(bearish_symbols: set[str] | None = None) -> int:
+    """Automatically sell HOLDING positions when take-profit, stop-loss, or predicted horizon triggers."""
+    today_dt = datetime.now(MYT).date()
+    today_str = today_dt.strftime("%Y-%m-%d")
+    bearish_set = bearish_symbols or set()
+    closed_now = 0
+
+    with _journal_lock:
+        records = _load_journal_unlocked()
+        for r in records:
+            if r.get("status") != "HOLDING":
+                continue
+            sym = r["symbol"]
+            live_price = _get_latest_price(sym)
+            if live_price is None:
+                continue
+
+            target_p = r.get("target_sell_price")
+            stop_p = r.get("stop_loss_price")
+            pred_days = int(r.get("predicted_up_days") or 30)
+            try:
+                buy_dt = datetime.strptime(r["buy_date"], "%Y-%m-%d").date()
+                held_days = max(0, (today_dt - buy_dt).days)
+            except Exception:
+                held_days = 0
+
+            # Enforce minimum holding period > 1 day before any auto-sell
+            if held_days <= 1:
+                continue
+
+            reason = None
+            if target_p is not None and live_price >= float(target_p):
+                reason = "达到目标止盈"
+            elif stop_p is not None and live_price <= float(stop_p):
+                reason = "触发止损平仓"
+            elif held_days >= pred_days:
+                reason = "预测上涨周期到期"
+            elif sym in bearish_set:
+                reason = "转入看跌预警卖出"
+
+            if reason:
+                r["status"] = "CLOSED"
+                r["sell_date"] = today_str
+                r["sell_price"] = round(float(live_price), 4)
+                r["close_reason"] = reason
+                closed_now += 1
+
+        if closed_now > 0:
+            _save_journal_unlocked(records)
+
+    return closed_now
+
+
+def _get_latest_price(symbol: str) -> float | None:
+    with _scan_lock:
+        item = _scan_state["results"].get(symbol)
+        if item and item.get("price") is not None:
+            return float(item["price"])
+    with _cache_lock:
+        cached = _stock_cache.get(symbol)
+        if cached and cached[1].get("price") is not None:
+            return float(cached[1]["price"])
+    try:
+        raw = _fetch_raw_stock(symbol, force_refresh=False)
+        return float(raw["price"])
+    except Exception:
+        return None
+
+
+def _get_prev_close(symbol: str) -> float | None:
+    with _cache_lock:
+        cached = _stock_cache.get(symbol)
+        if cached and cached[1].get("prev_close") is not None:
+            return float(cached[1]["prev_close"])
+    try:
+        raw = _fetch_raw_stock(symbol, force_refresh=False)
+        return float(raw["prev_close"])
+    except Exception:
+        return None
+
+
+def _load_daily_stats_unlocked() -> dict[str, dict[str, Any]]:
+    if not os.path.exists(DAILY_STATS_FILE):
+        return {}
+    try:
+        with open(DAILY_STATS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_daily_stats_unlocked(stats: dict[str, dict[str, Any]]) -> None:
+    with open(DAILY_STATS_FILE, "w", encoding="utf-8") as f:
+        json.dump(stats, f, ensure_ascii=False, indent=2)
+
+
+@app.route("/api/journal")
+def get_journal() -> Any:
+    _auto_evaluate_and_sell()
+    with _journal_lock:
+        records = _load_journal_unlocked()
+
+    today_dt = datetime.now(MYT).date()
+    today_str = today_dt.strftime("%Y-%m-%d")
+    enriched: list[dict[str, Any]] = []
+    total_invested = 0.0
+    total_pnl = 0.0
+    unrealized_pnl = 0.0
+    realized_pnl = 0.0
+    today_pnl = 0.0
+    today_base_val = 0.0
+    holding_count = 0
+    closed_count = 0
+    win_count = 0
+    loss_count = 0
+
+    for r in reversed(records):
+        buy_price = float(r.get("buy_price", 0))
+        shares = int(r.get("shares", 1))
+        status = r.get("status", "HOLDING")
+        sym = r["symbol"]
+
+        if status == "CLOSED" and r.get("sell_price") is not None:
+            cur_price = float(r["sell_price"])
+            closed_count += 1
+        else:
+            live = _get_latest_price(sym)
+            cur_price = live if live is not None else buy_price
+            holding_count += 1
+
+        pnl_myr = round((cur_price - buy_price) * shares, 4)
+        pnl_pct = round(((cur_price - buy_price) / buy_price * 100.0) if buy_price > 0 else 0.0, 2)
+
+        total_invested += buy_price * shares
+        total_pnl += pnl_myr
+        if status == "CLOSED":
+            realized_pnl += pnl_myr
+        else:
+            unrealized_pnl += pnl_myr
+
+        if pnl_myr > 0:
+            win_count += 1
+        elif pnl_myr < 0:
+            loss_count += 1
+
+        # Compute today's P&L contribution for positions active today (holding or closed today)
+        if status == "HOLDING" or r.get("sell_date") == today_str:
+            if r.get("buy_date") == today_str:
+                day_ref = buy_price
+            else:
+                prev_c = _get_prev_close(sym)
+                day_ref = prev_c if prev_c is not None else buy_price
+            today_pnl += (cur_price - day_ref) * shares
+            today_base_val += day_ref * shares
+
+        try:
+            buy_dt = datetime.strptime(r["buy_date"], "%Y-%m-%d").date()
+            holding_days = max(0, (today_dt - buy_dt).days)
+        except Exception:
+            holding_days = 0
+
+        enriched.append(
+            {
+                **r,
+                "current_price": round(cur_price, 4),
+                "pnl_myr": pnl_myr,
+                "pnl_pct": pnl_pct,
+                "holding_days": holding_days,
+            }
+        )
+
+    total_count = len(enriched)
+    total_return_pct = round((total_pnl / total_invested * 100.0) if total_invested > 0 else 0.0, 2)
+    today_pnl_pct = round((today_pnl / today_base_val * 100.0) if today_base_val > 0 else 0.0, 2)
+    win_rate_pct = round((win_count / total_count * 100.0) if total_count > 0 else 0.0, 1)
+
+    with _journal_lock:
+        daily_map = _load_daily_stats_unlocked()
+        if total_count > 0:
+            daily_map[today_str] = {
+                "date": today_str,
+                "holding_count": holding_count,
+                "closed_count": closed_count,
+                "invested_myr": round(total_invested, 3),
+                "daily_pnl_myr": round(today_pnl, 3),
+                "daily_pnl_pct": today_pnl_pct,
+                "cumulative_pnl_myr": round(total_pnl, 3),
+                "cumulative_return_pct": total_return_pct,
+                "win_positions": win_count,
+                "loss_positions": loss_count,
+            }
+            _save_daily_stats_unlocked(daily_map)
+
+    daily_stats = sorted(daily_map.values(), key=lambda x: x["date"])
+
+    return jsonify(
+        {
+            "summary": {
+                "total_positions": total_count,
+                "holding_count": holding_count,
+                "closed_count": closed_count,
+                "total_invested_myr": round(total_invested, 3),
+                "total_pnl_myr": round(total_pnl, 3),
+                "total_return_pct": total_return_pct,
+                "today_pnl_myr": round(today_pnl, 3),
+                "today_pnl_pct": today_pnl_pct,
+                "unrealized_pnl_myr": round(unrealized_pnl, 3),
+                "realized_pnl_myr": round(realized_pnl, 3),
+                "win_rate_pct": win_rate_pct,
+                "win_count": win_count,
+                "loss_count": loss_count,
+            },
+            "daily_stats": daily_stats,
+            "records": enriched,
+        }
+    )
+
+
+@app.route("/api/journal/record", methods=["POST"])
+def record_journal_picks() -> Any:
+    body = request.get_json(silent=True) or {}
+    symbol = body.get("symbol")
+
+    if symbol:
+        norm_sym = normalize_symbol(str(symbol))
+        try:
+            item = _process_symbol(norm_sym, force=False)
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 404
+        added = _record_picks_for_today([item])
+        return jsonify({"added": added, "message": f"已记录 {norm_sym} 买入 1 股" if added else f"今日已记录过 {norm_sym}"})
+
+    with _scan_lock:
+        all_results = list(_scan_state["results"].values())
+
+    liquid_indiv = [
+        s
+        for s in all_results
+        if not s["symbol"].startswith("^") and s["price"] >= 0.05 and s.get("avg_vol_20", 0) >= 50000
+    ]
+    bullish_candidates = [
+        s
+        for s in liquid_indiv
+        if s["signals"]["predicted_up_days"] >= 2 and s["signals"]["expected_return_7d"] > 0
+    ]
+    if len(bullish_candidates) < 10:
+        bullish_candidates = [s for s in liquid_indiv if s["signals"]["predicted_up_days"] >= 2]
+    top_bullish = sorted(bullish_candidates, key=lambda x: x["signals"]["bullish_rank_score"], reverse=True)[:10]
+
+    if not top_bullish:
+        return jsonify({"error": "暂无可记录的看涨标的，请先完成行情扫描"}), 400
+
+    added = _record_picks_for_today(top_bullish)
+    return jsonify({"added": added, "message": f"已新增 {added} 笔今日 1 股模拟买入记录"})
+
+
+@app.route("/api/journal/close", methods=["POST"])
+def close_journal_position() -> Any:
+    body = request.get_json(silent=True) or {}
+    pos_id = body.get("id")
+    if not pos_id:
+        return jsonify({"error": "缺少持仓 ID"}), 400
+
+    today_str = datetime.now(MYT).strftime("%Y-%m-%d")
+    with _journal_lock:
+        records = _load_journal_unlocked()
+        target = next((r for r in records if r.get("id") == pos_id), None)
+        if not target:
+            return jsonify({"error": "未找到该持仓记录"}), 404
+        if target.get("status") == "CLOSED":
+            return jsonify({"message": "该持仓已平仓"})
+
+        sell_price = body.get("sell_price")
+        if sell_price is None:
+            live = _get_latest_price(target["symbol"])
+            sell_price = live if live is not None else target["buy_price"]
+
+        target["status"] = "CLOSED"
+        target["sell_date"] = today_str
+        target["sell_price"] = round(float(sell_price), 4)
+        _save_journal_unlocked(records)
+
+    return jsonify({"message": f"已平仓 {target['symbol']}，卖出价 {target['sell_price']}"})
+
+
+@app.route("/api/journal/clear", methods=["POST"])
+def clear_journal() -> Any:
+    with _journal_lock:
+        _save_journal_unlocked([])
+        _save_daily_stats_unlocked({})
+    return jsonify({"message": "已清空模拟交易账本与每日盈亏统计"})
+
+
+@app.route("/api/stock/<symbol>")
+def get_stock_detail(symbol: str) -> Any:
+    norm_sym = normalize_symbol(symbol)
+    if not norm_sym:
+        return jsonify({"error": "无效的股票代码"}), 400
+
+    force = request.args.get("force", "false").lower() == "true"
+    try:
+        trend_adj = float(request.args.get("trend_adj", 0.0))
+    except ValueError:
+        trend_adj = 0.0
+    try:
+        vol_mult = float(request.args.get("vol_mult", 1.0))
+    except ValueError:
+        vol_mult = 1.0
+
+    trend_adj = max(-30.0, min(30.0, trend_adj))
+    vol_mult = max(0.3, min(3.0, vol_mult))
+
+    try:
+        raw = _fetch_raw_stock(norm_sym, force_refresh=force)
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 404
+
+    news_info = get_stock_news_sentiment(norm_sym, raw["name"], raw["sector"], fetch_specific=True)
+    forecast = run_forecast_model(
+        raw["_close_series"],
+        norm_sym,
+        horizon_days=30,
+        trend_adj_pct=trend_adj,
+        vol_mult=vol_mult,
+        n_paths=200,
+        news_sentiment=float(news_info["score"]),
+    )
+    score = compute_potential_score(raw, forecast)
+    summary = _build_summary_item(raw, forecast, score, news_info)
+
+    return jsonify(
+        {
+            "market": get_bursa_market_status(),
+            "stock": summary,
+            "news": news_info,
+            "history": raw["history"],
+            "forecast": forecast,
+            "params": {
+                "trend_adj": trend_adj,
+                "vol_mult": vol_mult,
+            },
+        }
+    )
+
+
+if __name__ == "__main__":
+    host = os.environ.get("HOST", "127.0.0.1")
+    port = int(os.environ.get("PORT", "5050"))
+    app.run(host=host, port=port, debug=False)

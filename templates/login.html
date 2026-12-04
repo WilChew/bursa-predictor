@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>解锁看板 · Bursa Malaysia 量化预测系统</title>
+  <style>
+    :root {
+      --bg-app: #080d17;
+      --bg-panel: #0f172a;
+      --bg-input: #0b1220;
+      --border: #1e2d4a;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --up: #10b981;
+      --down: #f43f5e;
+      --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-sans);
+      background: radial-gradient(circle at top, #111d36 0%, var(--bg-app) 60%);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+    .lock-card {
+      width: 100%;
+      max-width: 410px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px 28px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-badge {
+      width: 42px;
+      height: 42px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #0284c7, #10b981);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      color: #fff;
+      font-size: 15px;
+      flex-shrink: 0;
+    }
+    h1 {
+      font-size: 1.15rem;
+      font-weight: 700;
+    }
+    .sub {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    label {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+    input[type="password"] {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text-main);
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input[type="password"]:focus {
+      border-color: var(--accent);
+    }
+    button {
+      width: 100%;
+      padding: 11px 16px;
+      border-radius: 9px;
+      border: none;
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: #fff;
+      font-size: 0.92rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: filter 0.15s;
+    }
+    button:hover { filter: brightness(1.1); }
+    .err-msg {
+      background: rgba(244, 63, 94, 0.14);
+      border: 1px solid rgba(244, 63, 94, 0.4);
+      color: #fda4af;
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+    }
+    .foot-note {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      text-align: center;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <main class="lock-card">
+    <div class="brand-row">
+      <div class="brand-badge">MYX</div>
+      <div>
+        <h1>🔒 看板已锁定</h1>
+        <p class="sub">Bursa Malaysia 实时行情与全自动模拟预测系统</p>
+      </div>
+    </div>
+
+    {% if error %}
+    <div class="err-msg">{{ error }}</div>
+    {% endif %}
+
+    <form method="POST" action="/login">
+      <label for="passwordInput">请输入访问密码解锁界面</label>
+      <input
+        type="password"
+        id="passwordInput"
+        name="password"
+        placeholder="输入访问密码..."
+        required
+        autofocus
+      />
+      <button type="submit">解锁进入看板</button>
+    </form>
+
+    <p class="foot-note">
+      服务端 Session 鉴权保护 · 未解锁无法访问行情、预测及模拟账本数据
+    </p>
+  </main>
+</body>
+</html>

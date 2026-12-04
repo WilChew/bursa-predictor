@@ -1,0 +1,46 @@
+name: Bursa Malaysia GitHub Pages 4x Daily Update
+
+on:
+  schedule:
+    # 马股交易时段每天自动运行 4 次 (UTC = MYT - 8h):
+    # 09:30 MYT, 12:30 MYT, 15:00 MYT, 17:15 MYT (周一至周五)
+    - cron: "30 1 * * 1-5"
+    - cron: "30 4 * * 1-5"
+    - cron: "0 7 * * 1-5"
+    - cron: "15 9 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Scan Bursa Malaysia, run auto-trade & encrypt bundle
+        env:
+          DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
+        run: python scripts/build_static.py
+
+      - name: Commit & push updated encrypted data and ledger
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/data/bundle.enc.json trade_journal.json daily_pnl_history.json
+          if git diff --staged --quiet; then
+            echo "No data changes to commit."
+          else
+            git commit -m "chore: update Bursa Malaysia encrypted snapshot & auto-trade ledger"
+            git push
+          fi
