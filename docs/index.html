@@ -609,8 +609,8 @@
       <div class="signal-panel">
         <div class="signal-panel-header">
           <div class="signal-panel-title">
-            <span>🤖 系统全自动模拟买卖账本（每日各买 1 股 · 自动止盈/止损/到期卖出）</span>
-            <span class="signal-badge-bull">GitHub Actions 自动托管</span>
+            <span>🤖 系统全自动模拟买卖账本（按 Top 10 预测天数持有到期卖出）</span>
+            <span class="signal-badge-bull">验证预测准确度</span>
             <span class="count-chip" id="journalCountChip">0 笔</span>
           </div>
         </div>
@@ -1027,8 +1027,8 @@
           ? `<span class="sector-tag">已自动卖出 (${r.sell_date || ""})</span>`
           : `<span class="signal-badge-bull">自动持仓中 (${r.holding_days}天)</span>`;
         const autoRuleCell = r.status === "HOLDING"
-          ? `<span class="mono" style="font-size:0.72rem;color:var(--text-muted);">持股&gt;1天 · 止盈 ${fmtPrice(r.target_sell_price)} · 止损 ${fmtPrice(r.stop_loss_price)} · ${r.predicted_up_days || 7}天到期</span>`
-          : `<span style="font-size:0.74rem;color:var(--warn);font-weight:600;">${r.close_reason || "系统自动平仓"}</span>`;
+          ? `<span class="mono" style="font-size:0.72rem;color:var(--text-muted);">严格按预测持有 ${r.predicted_up_days || 4} 个交易日到期卖出</span>`
+          : `<span style="font-size:0.74rem;color:var(--warn);font-weight:600;">${r.close_reason || "预测到期卖出"}</span>`;
         tr.innerHTML = `
           <td class="mono" data-label="买入日期">${r.buy_date}</td>
           <td><div class="mono" style="font-weight:700;">${r.symbol}</div><div style="font-size:0.7rem;color:var(--text-muted);">${r.name}</div></td>

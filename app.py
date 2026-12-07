@@ -1210,13 +1210,24 @@ def _auto_record_daily_if_empty(top_bullish: list[dict[str, Any]]) -> None:
         _record_picks_for_today(top_bullish)
 
 
+def _count_trading_days(start_dt: Any, end_dt: Any) -> int:
+    """Count weekdays (Mon-Fri) elapsed strictly after start_dt up to end_dt."""
+    if end_dt <= start_dt:
+        return 0
+    count = 0
+    cur = start_dt + timedelta(days=1)
+    while cur <= end_dt:
+        if cur.weekday() < 5:
+            count += 1
+        cur += timedelta(days=1)
+    return count
+
+
 def _auto_evaluate_and_sell(bearish_symbols: set[str] | None = None) -> int:
-    """Automatically sell HOLDING positions with profit-protecting trailing take-profit & stop-loss."""
+    """Hold each Top 10 pick for its exact predicted_up_days (trading days) to measure real accuracy."""
     today_dt = datetime.now(MYT).date()
     today_str = today_dt.strftime("%Y-%m-%d")
-    bearish_set = bearish_symbols or set()
     closed_now = 0
-    updated_max = False
 
     with _journal_lock:
         records = _load_journal_unlocked()
@@ -1228,46 +1239,24 @@ def _auto_evaluate_and_sell(bearish_symbols: set[str] | None = None) -> int:
             if live_price is None:
                 continue
 
-            buy_p = float(r.get("buy_price", live_price))
-            prev_max = float(r.get("max_price") or buy_p)
-            if live_price > prev_max:
-                r["max_price"] = round(float(live_price), 4)
-                prev_max = live_price
-                updated_max = True
-
-            target_p = r.get("target_sell_price")
-            stop_p = r.get("stop_loss_price")
-            pred_days = int(r.get("predicted_up_days") or 7)
+            pred_days = max(2, int(r.get("predicted_up_days") or 4))
             try:
                 buy_dt = datetime.strptime(r["buy_date"], "%Y-%m-%d").date()
-                held_days = max(0, (today_dt - buy_dt).days)
+                held_trading_days = _count_trading_days(buy_dt, today_dt)
             except Exception:
-                held_days = 0
+                held_trading_days = 0
 
-            # Enforce minimum holding period > 1 day before any auto-sell
-            if held_days <= 1:
+            # Strictly hold for the exact predicted number of trading days (>1 day)
+            if held_trading_days < pred_days:
                 continue
 
-            reason = None
-            if target_p is not None and live_price >= float(target_p):
-                reason = "达到目标止盈"
-            elif prev_max >= buy_p * 1.02 and live_price <= buy_p * 1.008:
-                reason = "移动止盈保护"
-            elif live_price > buy_p and held_days >= pred_days:
-                reason = "预测周期到期止盈"
-            elif stop_p is not None and live_price <= float(stop_p):
-                reason = "触发止损平仓"
-            elif sym in bearish_set and live_price < buy_p * 0.99:
-                reason = "转入看跌预警卖出"
+            r["status"] = "CLOSED"
+            r["sell_date"] = today_str
+            r["sell_price"] = round(float(live_price), 4)
+            r["close_reason"] = f"持有满预测 {pred_days} 个交易日到期卖出"
+            closed_now += 1
 
-            if reason:
-                r["status"] = "CLOSED"
-                r["sell_date"] = today_str
-                r["sell_price"] = round(float(live_price), 4)
-                r["close_reason"] = reason
-                closed_now += 1
-
-        if closed_now > 0 or updated_max:
+        if closed_now > 0:
             _save_journal_unlocked(records)
 
     return closed_now
