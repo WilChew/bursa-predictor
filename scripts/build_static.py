@@ -51,6 +51,112 @@ def encrypt_bundle(plaintext_obj: dict[str, Any], password: str) -> dict[str, An
     }
 
 
+def _update_ai_accuracy_ledger(
+    results_map: dict[str, dict[str, Any]],
+    ai_scored_syms: set[str],
+) -> dict[str, Any]:
+    """Lock pre-market AI today predictions and settle right/wrong counts after market close."""
+    ledger_path = os.path.join(ROOT_DIR, "ai_accuracy_ledger.json")
+    ledger: dict[str, Any] = {
+        "global_stats": {"total": 0, "correct": 0, "wrong": 0, "pending": 0, "accuracy_pct": 0.0},
+        "archived_summary": {"correct": 0, "wrong": 0},
+        "daily": {},
+    }
+    if os.path.exists(ledger_path):
+        try:
+            with open(ledger_path, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                ledger.update(loaded)
+        except Exception as exc:
+            logger.warning("Failed to load ai_accuracy_ledger.json: %s", exc)
+
+    daily = ledger.setdefault("daily", {})
+    archived = ledger.setdefault("archived_summary", {"correct": 0, "wrong": 0})
+    now_myt = datetime.now(backend.MYT)
+    today_str = now_myt.strftime("%Y-%m-%d")
+    is_after_close = (now_myt.weekday() < 5 and now_myt.hour >= 17) or (now_myt.weekday() >= 5)
+
+    # Record pre-market AI predictions for today (preserve first prediction of the day)
+    if now_myt.weekday() < 5 and ai_scored_syms:
+        day_entry = daily.setdefault(today_str, {"settled": False, "correct": 0, "wrong": 0, "predictions": {}})
+        preds = day_entry.setdefault("predictions", {})
+        for sym in ai_scored_syms:
+            item = results_map.get(sym)
+            if not item:
+                continue
+            sig = item.get("signals") or {}
+            if sym not in preds:
+                preds[sym] = {
+                    "ai_dir": str(sig.get("today_dir", "UP")),
+                    "today_prob_up": float(sig.get("today_prob_up", 50.0)),
+                    "today_exp_ret": float(sig.get("today_exp_ret", 0.0)),
+                    "actual_chg_pct": float(item.get("change_pct", 0.0)),
+                    "status": "PENDING",
+                }
+            else:
+                preds[sym]["actual_chg_pct"] = float(item.get("change_pct", 0.0))
+
+    # Settle previous days or today after 17:00 MYT close
+    for d_str in sorted(daily.keys()):
+        day_entry = daily[d_str]
+        preds = day_entry.get("predictions") or {}
+        should_settle = (d_str < today_str) or (d_str == today_str and is_after_close)
+        c_cnt = 0
+        w_cnt = 0
+        for sym, rec in preds.items():
+            if d_str == today_str and sym in results_map:
+                rec["actual_chg_pct"] = float(results_map[sym].get("change_pct", 0.0))
+            if should_settle:
+                chg = float(rec.get("actual_chg_pct", 0.0))
+                is_ok = (rec.get("ai_dir") == "UP" and chg >= 0.0) or (rec.get("ai_dir") == "DOWN" and chg < 0.0)
+                rec["status"] = "CORRECT" if is_ok else "WRONG"
+                if is_ok:
+                    c_cnt += 1
+                else:
+                    w_cnt += 1
+            else:
+                rec["status"] = "PENDING"
+        if should_settle:
+            day_entry["settled"] = True
+            day_entry["correct"] = c_cnt
+            day_entry["wrong"] = w_cnt
+
+    # Archive days older than the most recent 14 days
+    sorted_days = sorted(daily.keys())
+    while len(sorted_days) > 14:
+        old_day = sorted_days.pop(0)
+        old_entry = daily.pop(old_day)
+        archived["correct"] = int(archived.get("correct", 0)) + int(old_entry.get("correct", 0))
+        archived["wrong"] = int(archived.get("wrong", 0)) + int(old_entry.get("wrong", 0))
+
+    total_c = int(archived.get("correct", 0))
+    total_w = int(archived.get("wrong", 0))
+    pending_cnt = 0
+    for day_entry in daily.values():
+        if day_entry.get("settled"):
+            total_c += int(day_entry.get("correct", 0))
+            total_w += int(day_entry.get("wrong", 0))
+        else:
+            pending_cnt += len(day_entry.get("predictions") or {})
+
+    total_settled = total_c + total_w
+    ledger["global_stats"] = {
+        "total": total_settled,
+        "correct": total_c,
+        "wrong": total_w,
+        "pending": pending_cnt,
+        "accuracy_pct": round((total_c / total_settled) * 100.0, 1) if total_settled > 0 else 0.0,
+    }
+
+    try:
+        with open(ledger_path, "w", encoding="utf-8") as f:
+            json.dump(ledger, f, ensure_ascii=False, indent=2)
+    except Exception as exc:
+        logger.warning("Failed to save ai_accuracy_ledger.json: %s", exc)
+    return ledger
+
+
 def main() -> None:
     password = os.environ.get("DASHBOARD_PASSWORD", "").strip()
     if not password:
@@ -385,6 +491,9 @@ def main() -> None:
         journal_resp = backend.get_journal()
         journal_data = journal_resp.get_json()
 
+    # Update global & per-stock pre-market AI accuracy ledger (settles after 17:00 MYT close)
+    ai_accuracy_data = _update_ai_accuracy_ledger(results_map, set(ai_scores.keys()))
+
     # Build chart details for ^KLSE + Top 10 Bullish + Top 10 Bearish + Journal symbols + Top 120 scored stocks
     detail_symbols: list[str] = []
     seen_det = set()
@@ -451,6 +560,7 @@ def main() -> None:
             "headlines": news_ctx["headlines"][:6],
         },
         "custom_watchlist": custom_entries,
+        "ai_accuracy": ai_accuracy_data,
         "gh_sync_token": os.environ.get("GH_SYNC_PAT", "").strip(),
         "stocks": all_results,
         "top_bullish": top_bullish,

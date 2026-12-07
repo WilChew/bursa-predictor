@@ -37,7 +37,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/data/bundle.enc.json trade_journal.json daily_pnl_history.json
+          git add docs/data/bundle.enc.json trade_journal.json daily_pnl_history.json ai_accuracy_ledger.json
           if git diff --staged --quiet; then
             echo "No data changes to commit."
           else

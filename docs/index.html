@@ -553,6 +553,7 @@
       </div>
       <div class="topbar-controls">
         <div class="quote-time" id="macroNewsBadge">马股新闻情绪: --</div>
+        <div class="quote-time" id="globalAiAccBadge">🧠 全局 AI 战绩: --</div>
         <div class="quote-time" id="quoteTimeDisplay">快照更新时间: --</div>
         <button type="button" class="btn btn-primary" id="reloadSnapshotBtn">重新加载快照</button>
         <button type="button" class="btn" id="lockBtn">🔒 锁定</button>
@@ -747,8 +748,8 @@
             <span class="j-stat-val mono" id="customStatPnl">0.000 MYR (0.00%)</span>
           </div>
           <div class="j-stat">
-            <span class="j-stat-label">AI 今日涨跌准确率</span>
-            <span class="j-stat-val mono" id="customStatAcc">--</span>
+            <span class="j-stat-label">AI 今日预测对 / 错</span>
+            <span class="j-stat-val mono" id="customStatAcc">对 0 次 · 错 0 次</span>
           </div>
         </div>
 
@@ -764,6 +765,25 @@
               </tr>
             </thead>
             <tbody id="customSimBody"></tbody>
+          </table>
+        </div>
+
+        <div style="padding:8px 14px 4px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
+          <span style="font-size:0.76rem;font-weight:600;color:var(--text-muted);">📅 自定股票开盘前 AI 预测与收盘对错记录</span>
+          <span class="mono" id="customAiLogSummary" style="font-size:0.72rem;color:var(--text-muted);">--</span>
+        </div>
+        <div class="signal-table-wrap" style="max-height:190px;">
+          <table class="signal-table">
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>代码</th>
+                <th>开盘前 AI 预测</th>
+                <th>收盘实际涨跌</th>
+                <th>结果</th>
+              </tr>
+            </thead>
+            <tbody id="customAiLogBody"></tbody>
           </table>
         </div>
       </div>
@@ -982,6 +1002,23 @@
       const nSign = (ns.macro_score_100 || 0) > 0 ? "+" : "";
       nBadge.textContent = `马股新闻情绪: ${ns.macro_label || "中性"} (${nSign}${ns.macro_score_100 ?? 0})`;
       nBadge.style.color = (ns.macro_score_100 || 0) > 8 ? "var(--up)" : (ns.macro_score_100 || 0) < -8 ? "var(--down)" : "var(--text-muted)";
+
+      const gAi = (b.ai_accuracy && b.ai_accuracy.global_stats) || {};
+      const gBadge = document.getElementById("globalAiAccBadge");
+      if (gBadge) {
+        const gTot = Number(gAi.total || 0);
+        const gOk = Number(gAi.correct || 0);
+        const gErr = Number(gAi.wrong || 0);
+        const gPend = Number(gAi.pending || 0);
+        if (gTot > 0) {
+          const pendTxt = gPend > 0 ? ` · 待收盘 ${gPend}` : "";
+          gBadge.textContent = `🧠 全局 AI 战绩: 对 ${gOk} 次 · 错 ${gErr} 次 (${gAi.accuracy_pct ?? 0}%)${pendTxt}`;
+          gBadge.style.color = (gAi.accuracy_pct || 0) >= 55 ? "var(--up)" : (gAi.accuracy_pct || 0) < 45 ? "var(--down)" : "var(--text-main)";
+        } else {
+          gBadge.textContent = gPend > 0 ? `🧠 全局 AI 战绩: 待收盘验证 (${gPend} 只)` : "🧠 全局 AI 战绩: 暂无收盘结算";
+          gBadge.style.color = "var(--text-muted)";
+        }
+      }
 
       const prog = b.scan_progress || {};
       document.getElementById("scanProgressBadge").textContent = `全市场已完成 (${prog.valid_count || (b.stocks || []).length} 只活跃股)`;
@@ -1767,12 +1804,20 @@
           const s = stockMap.get(sym);
           if (!s) return;
           const sig = s.signals || {};
-          const rec = todayRecs[sym] || {};
+          const srvDay = (b.ai_accuracy && b.ai_accuracy.daily && b.ai_accuracy.daily[todayKey]) || {};
+          const srvRec = (srvDay.predictions && srvDay.predictions[sym]) || null;
+          const rec = srvRec || todayRecs[sym] || {};
           const dir = rec.ai_dir || sig.today_dir || "UP";
           const probUp = rec.today_prob_up ?? sig.today_prob_up ?? 50;
           const expRet = rec.today_exp_ret ?? sig.today_exp_ret ?? 0;
           if (dir === "UP") upCnt += 1;
           else downCnt += 1;
+
+          const statusTag = rec.status === "CORRECT"
+            ? `<span style="color:var(--up);font-weight:700;"> · ✅ 正确</span>`
+            : rec.status === "WRONG"
+            ? `<span style="color:var(--down);font-weight:700;"> · ❌ 错误</span>`
+            : `<span style="color:var(--text-muted);"> · ⏳ 待收盘</span>`;
 
           const buyPrice = entry.buy_price > 0 ? entry.buy_price : Number(s.price);
           const shares = entry.shares > 0 ? entry.shares : 100;
@@ -1786,7 +1831,7 @@
           const dirBadge = dir === "UP"
             ? `<span class="chg-badge chg-up">AI 看涨 (${probUp}%)</span>`
             : `<span class="chg-badge chg-down">AI 看跌 (${(100 - probUp).toFixed(1)}%)</span>`;
-          const expTxt = `预期今日 ${expRet > 0 ? "+" : ""}${expRet}%`;
+          const expTxt = `预期今日 ${expRet > 0 ? "+" : ""}${expRet}%${statusTag}`;
           const pColor = pnl > 0 ? "var(--up)" : pnl < 0 ? "var(--down)" : "var(--text-muted)";
 
           const tr = document.createElement("tr");
@@ -1833,18 +1878,68 @@
       pnlEl.style.color = totalPnl > 0 ? "var(--up)" : totalPnl < 0 ? "var(--down)" : "var(--text-main)";
 
       let correct = 0;
-      let evaluated = 0;
-      Object.values(hist).forEach((dayObj) => {
-        Object.values(dayObj || {}).forEach((r) => {
-          if (typeof r.actual_chg_pct === "number") {
-            evaluated += 1;
-            if ((r.ai_dir === "UP" && r.actual_chg_pct >= 0) || (r.ai_dir === "DOWN" && r.actual_chg_pct < 0)) {
-              correct += 1;
-            }
-          }
+      let wrong = 0;
+      let pending = 0;
+      const logRows = [];
+      const wlSet = new Set(wl.map((e) => e.symbol));
+      const srvDaily = (b.ai_accuracy && b.ai_accuracy.daily) || {};
+
+      Object.keys(srvDaily).sort().reverse().forEach((dStr) => {
+        const preds = (srvDaily[dStr] && srvDaily[dStr].predictions) || {};
+        wl.forEach((entry) => {
+          const r = preds[entry.symbol];
+          if (!r) return;
+          if (r.status === "CORRECT") correct += 1;
+          else if (r.status === "WRONG") wrong += 1;
+          else pending += 1;
+          logRows.push({ date: dStr, symbol: entry.symbol, ...r });
         });
       });
-      document.getElementById("customStatAcc").textContent = evaluated > 0 ? `${((correct / evaluated) * 100).toFixed(1)}% (${correct}/${evaluated})` : "--";
+
+      const accEl = document.getElementById("customStatAcc");
+      const settled = correct + wrong;
+      if (settled > 0) {
+        const pct = ((correct / settled) * 100).toFixed(1);
+        accEl.textContent = `对 ${correct} 次 · 错 ${wrong} 次 (${pct}%)`;
+        accEl.style.color = correct >= wrong ? "var(--up)" : "var(--down)";
+      } else {
+        accEl.textContent = pending > 0 ? `待收盘验证 (${pending} 只)` : "对 0 次 · 错 0 次";
+        accEl.style.color = "var(--text-muted)";
+      }
+
+      const logSummary = document.getElementById("customAiLogSummary");
+      if (logSummary) {
+        logSummary.textContent = `累计: 对 ${correct} · 错 ${wrong}${pending > 0 ? ` · 待收盘 ${pending}` : ""}`;
+      }
+      const logBody = document.getElementById("customAiLogBody");
+      if (logBody) {
+        logBody.innerHTML = "";
+        if (logRows.length === 0 || wlSet.size === 0) {
+          logBody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:12px;">暂无自定股票的收盘结算记录。</td></tr>`;
+        } else {
+          logRows.slice(0, 40).forEach((r) => {
+            const predBadge = r.ai_dir === "UP"
+              ? `<span class="chg-badge chg-up">看涨 (${r.today_prob_up ?? 50}%)</span>`
+              : `<span class="chg-badge chg-down">看跌 (${(100 - (r.today_prob_up ?? 50)).toFixed(1)}%)</span>`;
+            const act = Number(r.actual_chg_pct ?? 0);
+            const actCls = act > 0 ? "var(--up)" : act < 0 ? "var(--down)" : "var(--text-muted)";
+            const resHtml = r.status === "CORRECT"
+              ? `<span class="chg-badge chg-up">✅ 正确</span>`
+              : r.status === "WRONG"
+              ? `<span class="chg-badge chg-down">❌ 错误</span>`
+              : `<span class="chg-badge chg-flat">⏳ 待收盘</span>`;
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+              <td class="mono">${r.date}</td>
+              <td class="mono" style="font-weight:700;">${r.symbol}</td>
+              <td>${predBadge}</td>
+              <td class="mono" style="color:${actCls};font-weight:700;">${act > 0 ? "+" : ""}${act.toFixed(2)}%</td>
+              <td>${resHtml}</td>
+            `;
+            logBody.appendChild(tr);
+          });
+        }
+      }
     }
 
     function getSyncToken() {

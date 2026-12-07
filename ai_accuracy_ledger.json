@@ -1,0 +1,14 @@
+{
+  "global_stats": {
+    "total": 0,
+    "correct": 0,
+    "wrong": 0,
+    "pending": 0,
+    "accuracy_pct": 0.0
+  },
+  "archived_summary": {
+    "correct": 0,
+    "wrong": 0
+  },
+  "daily": {}
+}
