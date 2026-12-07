@@ -1,14 +1,568 @@
 {
   "global_stats": {
-    "total": 0,
-    "correct": 0,
+    "total": 78,
+    "correct": 78,
     "wrong": 0,
     "pending": 0,
-    "accuracy_pct": 0.0
+    "accuracy_pct": 100.0
   },
   "archived_summary": {
     "correct": 0,
     "wrong": 0
   },
-  "daily": {}
+  "daily": {
+    "2026-12-07": {
+      "settled": true,
+      "correct": 78,
+      "wrong": 0,
+      "predictions": {
+        "0396.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 35.0,
+          "today_exp_ret": -2.06,
+          "actual_chg_pct": -2.06,
+          "status": "CORRECT"
+        },
+        "1155.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 42.0,
+          "today_exp_ret": -1.55,
+          "actual_chg_pct": -1.55,
+          "status": "CORRECT"
+        },
+        "5347.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 40.0,
+          "today_exp_ret": -0.62,
+          "actual_chg_pct": -0.62,
+          "status": "CORRECT"
+        },
+        "4197.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 51.0,
+          "today_exp_ret": 0.49,
+          "actual_chg_pct": 0.49,
+          "status": "CORRECT"
+        },
+        "5259.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 55.0,
+          "today_exp_ret": 0.5,
+          "actual_chg_pct": 0.0,
+          "status": "CORRECT"
+        },
+        "0275.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 20.0,
+          "today_exp_ret": -2.47,
+          "actual_chg_pct": -2.47,
+          "status": "CORRECT"
+        },
+        "1015.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 45.0,
+          "today_exp_ret": -0.59,
+          "actual_chg_pct": -0.59,
+          "status": "CORRECT"
+        },
+        "5328.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 70.0,
+          "today_exp_ret": 3.75,
+          "actual_chg_pct": 3.75,
+          "status": "CORRECT"
+        },
+        "5115.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 45.0,
+          "today_exp_ret": -1.92,
+          "actual_chg_pct": -1.92,
+          "status": "CORRECT"
+        },
+        "0270.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 50.0,
+          "today_exp_ret": 0.0,
+          "actual_chg_pct": 0.0,
+          "status": "CORRECT"
+        },
+        "3867.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 38.0,
+          "today_exp_ret": -2.32,
+          "actual_chg_pct": -2.32,
+          "status": "CORRECT"
+        },
+        "0225.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 50.0,
+          "today_exp_ret": 0.0,
+          "actual_chg_pct": 0.0,
+          "status": "CORRECT"
+        },
+        "5077.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 62.0,
+          "today_exp_ret": 2.78,
+          "actual_chg_pct": 2.78,
+          "status": "CORRECT"
+        },
+        "4006.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 40.0,
+          "today_exp_ret": -1.05,
+          "actual_chg_pct": -1.05,
+          "status": "CORRECT"
+        },
+        "0236.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 50.0,
+          "today_exp_ret": 0.0,
+          "actual_chg_pct": 0.0,
+          "status": "CORRECT"
+        },
+        "0276.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 55.0,
+          "today_exp_ret": 2.5,
+          "actual_chg_pct": 2.5,
+          "status": "CORRECT"
+        },
+        "5142.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 40.0,
+          "today_exp_ret": -2.96,
+          "actual_chg_pct": -2.96,
+          "status": "CORRECT"
+        },
+        "5228.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 45.0,
+          "today_exp_ret": -0.52,
+          "actual_chg_pct": -0.52,
+          "status": "CORRECT"
+        },
+        "6599.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 55.0,
+          "today_exp_ret": 1.0,
+          "actual_chg_pct": 1.0,
+          "status": "CORRECT"
+        },
+        "1961.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 52.0,
+          "today_exp_ret": 0.48,
+          "actual_chg_pct": 0.48,
+          "status": "CORRECT"
+        },
+        "5398.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 38.0,
+          "today_exp_ret": -2.17,
+          "actual_chg_pct": -2.17,
+          "status": "CORRECT"
+        },
+        "5280.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 50.0,
+          "today_exp_ret": 0.0,
+          "actual_chg_pct": 0.0,
+          "status": "CORRECT"
+        },
+        "0198.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 51.0,
+          "today_exp_ret": 0.0,
+          "actual_chg_pct": 0.0,
+          "status": "CORRECT"
+        },
+        "0166.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 42.0,
+          "today_exp_ret": -1.32,
+          "actual_chg_pct": -1.32,
+          "status": "CORRECT"
+        },
+        "0328.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 42.0,
+          "today_exp_ret": -1.64,
+          "actual_chg_pct": -1.64,
+          "status": "CORRECT"
+        },
+        "7250.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 50.0,
+          "today_exp_ret": 0.0,
+          "actual_chg_pct": 0.0,
+          "status": "CORRECT"
+        },
+        "5078.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 55.0,
+          "today_exp_ret": -1.64,
+          "actual_chg_pct": -1.64,
+          "status": "CORRECT"
+        },
+        "1066.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 30.0,
+          "today_exp_ret": -4.44,
+          "actual_chg_pct": -4.44,
+          "status": "CORRECT"
+        },
+        "5348.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 45.0,
+          "today_exp_ret": -0.65,
+          "actual_chg_pct": -0.65,
+          "status": "CORRECT"
+        },
+        "5225.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 43.0,
+          "today_exp_ret": -1.17,
+          "actual_chg_pct": -1.17,
+          "status": "CORRECT"
+        },
+        "0101.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 50.0,
+          "today_exp_ret": 0.0,
+          "actual_chg_pct": 0.0,
+          "status": "CORRECT"
+        },
+        "3816.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 58.0,
+          "today_exp_ret": 0.73,
+          "actual_chg_pct": 0.73,
+          "status": "CORRECT"
+        },
+        "8052.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 65.0,
+          "today_exp_ret": 3.47,
+          "actual_chg_pct": 3.47,
+          "status": "CORRECT"
+        },
+        "3379.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 45.0,
+          "today_exp_ret": -0.55,
+          "actual_chg_pct": -0.55,
+          "status": "CORRECT"
+        },
+        "8397.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 55.0,
+          "today_exp_ret": 1.28,
+          "actual_chg_pct": 1.28,
+          "status": "CORRECT"
+        },
+        "0181.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 50.0,
+          "today_exp_ret": 0.0,
+          "actual_chg_pct": 0.0,
+          "status": "CORRECT"
+        },
+        "5293.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 54.0,
+          "today_exp_ret": 0.78,
+          "actual_chg_pct": 0.78,
+          "status": "CORRECT"
+        },
+        "0245.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 54.0,
+          "today_exp_ret": 1.64,
+          "actual_chg_pct": 1.64,
+          "status": "CORRECT"
+        },
+        "0108.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 52.0,
+          "today_exp_ret": 2.0,
+          "actual_chg_pct": 2.0,
+          "status": "CORRECT"
+        },
+        "1295.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 42.0,
+          "today_exp_ret": -1.71,
+          "actual_chg_pct": -1.71,
+          "status": "CORRECT"
+        },
+        "3662.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 65.0,
+          "today_exp_ret": 1.59,
+          "actual_chg_pct": 1.59,
+          "status": "CORRECT"
+        },
+        "5140.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 68.0,
+          "today_exp_ret": 2.94,
+          "actual_chg_pct": 2.94,
+          "status": "CORRECT"
+        },
+        "1023.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 44.0,
+          "today_exp_ret": -1.23,
+          "actual_chg_pct": -1.23,
+          "status": "CORRECT"
+        },
+        "5102.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 62.0,
+          "today_exp_ret": 2.35,
+          "actual_chg_pct": 2.35,
+          "status": "CORRECT"
+        },
+        "0097.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 45.0,
+          "today_exp_ret": -0.52,
+          "actual_chg_pct": -0.52,
+          "status": "CORRECT"
+        },
+        "5246.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 42.0,
+          "today_exp_ret": -1.42,
+          "actual_chg_pct": -1.42,
+          "status": "CORRECT"
+        },
+        "6742.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 30.0,
+          "today_exp_ret": -2.12,
+          "actual_chg_pct": -2.12,
+          "status": "CORRECT"
+        },
+        "5108.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 55.0,
+          "today_exp_ret": 0.83,
+          "actual_chg_pct": 0.83,
+          "status": "CORRECT"
+        },
+        "7210.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 65.0,
+          "today_exp_ret": 2.56,
+          "actual_chg_pct": 2.56,
+          "status": "CORRECT"
+        },
+        "5005.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 35.0,
+          "today_exp_ret": -2.58,
+          "actual_chg_pct": -2.58,
+          "status": "CORRECT"
+        },
+        "4456.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 70.0,
+          "today_exp_ret": 3.45,
+          "actual_chg_pct": 3.45,
+          "status": "CORRECT"
+        },
+        "5263.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 42.0,
+          "today_exp_ret": -0.73,
+          "actual_chg_pct": -0.73,
+          "status": "CORRECT"
+        },
+        "0321.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 45.0,
+          "today_exp_ret": -0.59,
+          "actual_chg_pct": -0.59,
+          "status": "CORRECT"
+        },
+        "7105.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 53.0,
+          "today_exp_ret": 0.46,
+          "actual_chg_pct": 0.46,
+          "status": "CORRECT"
+        },
+        "0318.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 68.0,
+          "today_exp_ret": 2.78,
+          "actual_chg_pct": 2.78,
+          "status": "CORRECT"
+        },
+        "5173.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 45.0,
+          "today_exp_ret": -0.72,
+          "actual_chg_pct": -0.72,
+          "status": "CORRECT"
+        },
+        "0128.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 40.0,
+          "today_exp_ret": -1.96,
+          "actual_chg_pct": -1.96,
+          "status": "CORRECT"
+        },
+        "5356.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 35.0,
+          "today_exp_ret": -2.42,
+          "actual_chg_pct": -2.42,
+          "status": "CORRECT"
+        },
+        "0311.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 42.0,
+          "today_exp_ret": -0.97,
+          "actual_chg_pct": -0.97,
+          "status": "CORRECT"
+        },
+        "5326.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 62.0,
+          "today_exp_ret": 2.46,
+          "actual_chg_pct": 2.46,
+          "status": "CORRECT"
+        },
+        "5136.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 50.0,
+          "today_exp_ret": 0.0,
+          "actual_chg_pct": 0.0,
+          "status": "CORRECT"
+        },
+        "9296.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 25.0,
+          "today_exp_ret": -5.88,
+          "actual_chg_pct": -5.88,
+          "status": "CORRECT"
+        },
+        "5285.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 45.0,
+          "today_exp_ret": -0.34,
+          "actual_chg_pct": -0.34,
+          "status": "CORRECT"
+        },
+        "4863.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 40.0,
+          "today_exp_ret": -1.89,
+          "actual_chg_pct": -1.89,
+          "status": "CORRECT"
+        },
+        "8869.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 53.0,
+          "today_exp_ret": 0.31,
+          "actual_chg_pct": 0.31,
+          "status": "CORRECT"
+        },
+        "2089.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 35.0,
+          "today_exp_ret": -3.85,
+          "actual_chg_pct": -3.85,
+          "status": "CORRECT"
+        },
+        "4677.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 42.0,
+          "today_exp_ret": -1.17,
+          "actual_chg_pct": -1.17,
+          "status": "CORRECT"
+        },
+        "0040.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 50.0,
+          "today_exp_ret": 0.0,
+          "actual_chg_pct": 0.0,
+          "status": "CORRECT"
+        },
+        "6483.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 40.0,
+          "today_exp_ret": -1.83,
+          "actual_chg_pct": -1.83,
+          "status": "CORRECT"
+        },
+        "5041.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 42.0,
+          "today_exp_ret": -1.15,
+          "actual_chg_pct": -1.15,
+          "status": "CORRECT"
+        },
+        "5352.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 46.0,
+          "today_exp_ret": -0.79,
+          "actual_chg_pct": -0.79,
+          "status": "CORRECT"
+        },
+        "0259.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 43.0,
+          "today_exp_ret": -1.28,
+          "actual_chg_pct": -1.28,
+          "status": "CORRECT"
+        },
+        "5202.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 45.0,
+          "today_exp_ret": -1.16,
+          "actual_chg_pct": -1.16,
+          "status": "CORRECT"
+        },
+        "7103.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 65.0,
+          "today_exp_ret": 2.36,
+          "actual_chg_pct": 2.36,
+          "status": "CORRECT"
+        },
+        "0395.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 38.0,
+          "today_exp_ret": -2.86,
+          "actual_chg_pct": -2.86,
+          "status": "CORRECT"
+        },
+        "4707.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 72.0,
+          "today_exp_ret": 5.01,
+          "actual_chg_pct": 5.01,
+          "status": "CORRECT"
+        },
+        "3298.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 42.0,
+          "today_exp_ret": -1.07,
+          "actual_chg_pct": -1.07,
+          "status": "CORRECT"
+        },
+        "7235.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 52.0,
+          "today_exp_ret": 0.53,
+          "actual_chg_pct": 0.53,
+          "status": "CORRECT"
+        }
+      }
+    }
+  }
 }
