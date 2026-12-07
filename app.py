@@ -340,7 +340,6 @@ def batch_analyze_news_with_gemini(
         "Stocks & Headlines:\n" + "\n".join(lines)
     )
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -349,36 +348,41 @@ def batch_analyze_news_with_gemini(
         },
     }
 
-    try:
-        resp = _http_session.post(url, json=payload, timeout=30)
-        if resp.status_code != 200:
-            logger.warning("Gemini API HTTP %s: %s", resp.status_code, resp.text[:200])
-            return {}
-        data = resp.json()
-        text = (
-            data.get("candidates", [{}])[0]
-            .get("content", {})
-            .get("parts", [{}])[0]
-            .get("text", "")
-        )
-        if not text:
-            return {}
-        parsed = json.loads(text)
-        out: dict[str, dict[str, Any]] = {}
-        if isinstance(parsed, dict):
-            for sym, val in parsed.items():
-                if isinstance(val, dict) and "score" in val:
-                    s_val = float(max(-100.0, min(100.0, float(val["score"]))))
-                    out[sym] = {
-                        "score": round(s_val / 100.0, 3),
-                        "score_100": round(s_val, 1),
-                        "reason": str(val.get("reason", ""))[:30],
-                    }
-        logger.info("Gemini AI news scoring succeeded for %d stocks.", len(out))
-        return out
-    except Exception as exc:
-        logger.warning("Gemini batch news analysis failed (falling back to local NLP): %s", exc)
-        return {}
+    for model_name in ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite"):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+        try:
+            resp = _http_session.post(url, json=payload, timeout=30)
+            if resp.status_code == 404:
+                logger.warning("Gemini model %s returned 404, trying fallback...", model_name)
+                continue
+            if resp.status_code != 200:
+                logger.warning("Gemini API (%s) HTTP %s: %s", model_name, resp.status_code, resp.text[:200])
+                return {}
+            data = resp.json()
+            text = (
+                data.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])[0]
+                .get("text", "")
+            )
+            if not text:
+                continue
+            parsed = json.loads(text)
+            out: dict[str, dict[str, Any]] = {}
+            if isinstance(parsed, dict):
+                for sym, val in parsed.items():
+                    if isinstance(val, dict) and "score" in val:
+                        s_val = float(max(-100.0, min(100.0, float(val["score"]))))
+                        out[sym] = {
+                            "score": round(s_val / 100.0, 3),
+                            "score_100": round(s_val, 1),
+                            "reason": str(val.get("reason", ""))[:30],
+                        }
+            logger.info("Gemini AI (%s) news scoring succeeded for %d stocks.", model_name, len(out))
+            return out
+        except Exception as exc:
+            logger.warning("Gemini batch news analysis (%s) failed: %s", model_name, exc)
+    return {}
 
 
 def normalize_symbol(raw_symbol: str) -> str:
