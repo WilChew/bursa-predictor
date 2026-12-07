@@ -148,6 +148,8 @@ def main() -> None:
         ex_sig = existing.get("signals", {})
         quant_ctx = {
             "price": existing.get("price", raw.get("price")),
+            "change_pct": existing.get("change_pct", raw.get("change_pct", 0.0)),
+            "volume_ratio": existing.get("volume_ratio", raw.get("volume_ratio", 1.0)),
             "ret_5d": round(float(raw.get("ret_5d", 0.0)), 2),
             "ret_20d": round(float(raw.get("ret_20d", 0.0)), 2),
             "rsi_14": existing.get("rsi_14", 50.0),
@@ -199,14 +201,15 @@ def main() -> None:
                 ai = ai_scores[sym]
                 adj = float(ai.get("prob_adj", 0.0))
                 ai_act = str(ai.get("action", "HOLD"))
-                new_p7 = round(max(5.0, min(95.0, float(item["signals"]["prob_up_7d"]) + adj)), 1)
+                new_p7 = round(max(5.0, min(92.0, float(item["signals"]["prob_up_7d"]) + adj)), 1)
                 item["signals"]["prob_up_7d"] = new_p7
                 item["signals"]["prob_down_7d"] = round(100.0 - new_p7, 1)
                 item["signals"]["ai_action"] = ai_act
                 act_bull_delta = 15.0 if ai_act == "BUY" else (-25.0 if ai_act == "SELL" else 0.0)
                 act_bear_delta = 18.0 if ai_act == "SELL" else (-15.0 if ai_act == "BUY" else 0.0)
+                intraday_penalty = -8.0 if float(item.get("change_pct", 0.0)) < 0.0 else 0.0
                 item["signals"]["bullish_rank_score"] = round(
-                    float(item["signals"]["bullish_rank_score"]) + adj * 0.5 + act_bull_delta, 2
+                    float(item["signals"]["bullish_rank_score"]) + adj * 0.5 + act_bull_delta + intraday_penalty, 2
                 )
                 item["signals"]["bearish_rank_score"] = round(
                     float(item["signals"]["bearish_rank_score"]) - adj * 0.5 + act_bear_delta, 2
@@ -233,6 +236,7 @@ def main() -> None:
         for s in liquid_indiv
         if 2 <= s["signals"]["predicted_up_days"] <= 7
         and s["signals"]["expected_return_7d"] > 0
+        and s.get("change_pct", 0.0) >= 0.0
         and s["rsi_14"] <= 72
         and s["signals"].get("bias_ma20", 0.0) <= 15.0
         and not (s["volume_ratio"] > 2.0 and s["signals"].get("upper_wick_ratio", 0.0) > 0.60)
@@ -246,6 +250,7 @@ def main() -> None:
             for s in liquid_indiv
             if 2 <= s["signals"]["predicted_up_days"] <= 7
             and s["signals"]["expected_return_7d"] > 0
+            and s.get("change_pct", 0.0) >= -0.5
             and s["signals"].get("bias_ma20", 0.0) <= 18.0
             and s["signals"].get("ai_action", "HOLD") != "SELL"
             and (s.get("news_sentiment") or {}).get("score", 0.0) >= -0.05
@@ -327,6 +332,9 @@ def main() -> None:
                 horizon_days=30,
                 news_sentiment=float(news_info["score"]),
             )
+            if sym in results_map and isinstance(forecast.get("horizons"), dict) and "7" in forecast["horizons"]:
+                forecast["horizons"]["7"]["prob_up"] = results_map[sym]["signals"]["prob_up_7d"]
+                forecast["horizons"]["7"]["prob_down"] = results_map[sym]["signals"]["prob_down_7d"]
             details[sym] = {
                 "stock": results_map.get(sym),
                 "news": news_info,

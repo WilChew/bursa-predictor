@@ -327,7 +327,8 @@ def batch_analyze_news_with_gemini(
         titles = [h["title"] for h in (info.get("headlines") or [])[:4]]
         q = info.get("quant") or {}
         q_str = (
-            f"price={q.get('price', '--')}, ret5d={q.get('ret_5d', '--')}%, "
+            f"price={q.get('price', '--')}, today={q.get('change_pct', '--')}%, "
+            f"vol_ratio={q.get('volume_ratio', '--')}x, ret5d={q.get('ret_5d', '--')}%, "
             f"ret20d={q.get('ret_20d', '--')}%, rsi14={q.get('rsi_14', '--')}, "
             f"quant_prob_up_7d={q.get('prob_up_7d', '--')}%, bt_win={q.get('bt_win_rate', '--')}%, "
             f"pred_days={q.get('predicted_up_days', '--')}d"
@@ -339,8 +340,10 @@ def batch_analyze_news_with_gemini(
 
     prompt = (
         "You are an autonomous Bursa Malaysia AI portfolio manager. For each stock below, combine its "
-        "quantitative technical metrics AND recent news headlines to decide whether to BUY, HOLD, or SELL "
-        "for a 2-7 trading day swing horizon.\n"
+        "quantitative technical metrics, today's intraday move (today%), volume ratio, AND recent news headlines "
+        "to decide whether to BUY, HOLD, or SELL for a 2-7 trading day swing horizon.\n"
+        "Important rule: Do NOT recommend BUY on stocks that are already falling today (today < 0%) with weak volume; "
+        "prefer stocks with positive intraday momentum (today >= 0%) and supportive volume.\n"
         "Return ONLY valid JSON mapping each symbol to an object with:\n"
         '  "action": "BUY" (strong upside setup + no negative catalyst), "SELL" (bearish setup or negative catalyst), or "HOLD" (mixed/unclear);\n'
         '  "prob_adj": integer from -15 to +15 representing percentage-point adjustment to quant_prob_up_7d '
