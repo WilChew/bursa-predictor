@@ -988,6 +988,7 @@
       populateCustomDatalist(b.stocks || []);
       syncCustomDailySim(b);
       renderCustomSim();
+      pullCustomWatchlistFromGitHub();
       renderWatchlist();
       selectStock(state.selectedSymbol);
     }
@@ -1795,28 +1796,81 @@
       document.getElementById("customStatAcc").textContent = evaluated > 0 ? `${((correct / evaluated) * 100).toFixed(1)}% (${correct}/${evaluated})` : "--";
     }
 
+    function setSyncBtnStatus(label, color) {
+      const btn = document.getElementById("toggleCustomSyncBtn");
+      if (!btn) return;
+      btn.textContent = label;
+      btn.style.color = color || "";
+      btn.style.borderColor = color || "";
+    }
+
+    async function pullCustomWatchlistFromGitHub() {
+      const token = localStorage.getItem(CUSTOM_GH_KEY);
+      if (!token) {
+        setSyncBtnStatus("☁️ 云端同步", "");
+        return;
+      }
+      setSyncBtnStatus("☁️ GitHub 已连接", "var(--accent)");
+      try {
+        const apiUrl = "https://api.github.com/repos/WilChew/bursa-predictor/contents/custom_watchlist.json?ref=main";
+        const resp = await fetch(apiUrl, {
+          cache: "no-store",
+          headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+        });
+        if (!resp.ok) return;
+        const meta = await resp.json();
+        if (!meta.content) return;
+        const rawText = decodeURIComponent(escape(atob(meta.content.replace(/\s+/g, ""))));
+        const remoteList = JSON.parse(rawText);
+        if (Array.isArray(remoteList) && state.bundle) {
+          state.bundle.custom_watchlist = remoteList;
+          syncCustomDailySim(state.bundle);
+          renderCustomSim();
+          updateDetailCustomBtn(state.selectedSymbol);
+        }
+      } catch (_) {}
+    }
+
     async function syncCustomWatchlistToGitHub(list) {
       const token = localStorage.getItem(CUSTOM_GH_KEY);
       const statusEl = document.getElementById("customSyncStatus");
-      if (!token) return;
+      if (!token) {
+        setSyncBtnStatus("☁️ 云端同步", "");
+        return;
+      }
       try {
         if (statusEl) statusEl.textContent = "同步中...";
+        setSyncBtnStatus("⏳ 写入 GitHub...", "var(--warn)");
         const apiUrl = "https://api.github.com/repos/WilChew/bursa-predictor/contents/custom_watchlist.json";
-        const getResp = await fetch(apiUrl, { headers: { Authorization: `Bearer ${token}` } });
+        const getResp = await fetch(apiUrl, {
+          cache: "no-store",
+          headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+        });
         const meta = getResp.ok ? await getResp.json() : {};
         const contentB64 = btoa(unescape(encodeURIComponent(JSON.stringify(list, null, 2) + "\n")));
         const putResp = await fetch(apiUrl, {
           method: "PUT",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({
             message: "Update custom_watchlist.json from dashboard",
             content: contentB64,
             sha: meta.sha || undefined,
           }),
         });
-        if (statusEl) statusEl.textContent = putResp.ok ? "✅ 已同步至云端" : `⚠️ 同步失败 (${putResp.status})`;
+        if (putResp.ok) {
+          if (statusEl) statusEl.textContent = "✅ 已写入 GitHub";
+          setSyncBtnStatus("✅ 已同步 GitHub", "var(--up)");
+        } else {
+          if (statusEl) statusEl.textContent = `⚠️ 同步失败 (${putResp.status})`;
+          setSyncBtnStatus(`⚠️ 同步失败 (${putResp.status})`, "var(--down)");
+        }
       } catch (err) {
         if (statusEl) statusEl.textContent = "⚠️ 网络同步失败";
+        setSyncBtnStatus("⚠️ 网络同步失败", "var(--down)");
       }
     }
 
