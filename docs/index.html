@@ -694,6 +694,64 @@
       </div>
     </section>
 
+    <section class="journal-section" id="customSimSection" aria-label="用户自定买卖模拟">
+      <div class="signal-panel">
+        <div class="signal-panel-header">
+          <div class="signal-panel-title">
+            <span>🎯 用户自定买卖模拟（每日开盘前 AI 判断今日涨跌）</span>
+            <span class="count-chip" id="customCountChip">0 只</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input type="text" id="customStockInput" list="customStockDatalist" class="input-field" style="width:240px;max-width:100%;" placeholder="输入代码或名称 (如 1155.KL)..." />
+            <datalist id="customStockDatalist"></datalist>
+            <button type="button" class="btn-primary" id="addCustomStockBtn" style="padding:7px 12px;font-size:0.78rem;">➕ 加入模拟</button>
+            <button type="button" class="btn-ghost" id="toggleCustomSyncBtn" style="padding:7px 10px;font-size:0.76rem;" title="可选：配置 GitHub Token 将自选列表同步至云端 08:30 定时任务">☁️ 云端同步</button>
+          </div>
+        </div>
+
+        <div id="customSyncBar" style="display:none;padding:10px 14px;background:var(--bg-input);border-bottom:1px solid var(--border);gap:8px;flex-wrap:wrap;align-items:center;">
+          <span style="font-size:0.76rem;color:var(--text-muted);">可选：填写 GitHub PAT（仅存本地浏览器），可将自选列表同步到仓库 custom_watchlist.json，让每日 08:30 云端 AI 优先精算：</span>
+          <input type="password" id="customGhTokenInput" class="input-field" style="width:220px;" placeholder="github_pat_..." />
+          <button type="button" class="btn-primary" id="saveCustomGhTokenBtn" style="padding:6px 10px;font-size:0.76rem;">保存并同步</button>
+          <span id="customSyncStatus" style="font-size:0.74rem;color:var(--text-muted);"></span>
+        </div>
+
+        <div class="journal-summary-bar" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));">
+          <div class="j-stat">
+            <span class="j-stat-label">自选股票数</span>
+            <span class="j-stat-val mono" id="customStatCount">0 只</span>
+          </div>
+          <div class="j-stat">
+            <span class="j-stat-label">今日 AI 看涨 / 看跌</span>
+            <span class="j-stat-val mono" id="customStatUpDown">0 / 0</span>
+          </div>
+          <div class="j-stat">
+            <span class="j-stat-label">自定模拟累计盈亏</span>
+            <span class="j-stat-val mono" id="customStatPnl">0.000 MYR (0.00%)</span>
+          </div>
+          <div class="j-stat">
+            <span class="j-stat-label">AI 今日涨跌准确率</span>
+            <span class="j-stat-val mono" id="customStatAcc">--</span>
+          </div>
+        </div>
+
+        <div class="signal-table-wrap" style="max-height:300px;">
+          <table class="signal-table mobile-card-table bullish-compact-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>代码 / 名称</th>
+                <th>现价 / 今日实际</th>
+                <th>开盘前 AI 今日判断</th>
+                <th>模拟买卖 / 盈亏</th>
+              </tr>
+            </thead>
+            <tbody id="customSimBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <main class="workspace">
       <aside class="panel" id="watchlistPanel" aria-label="全市场潜力股扫描榜单">
         <div class="scanner-header">
@@ -724,6 +782,7 @@
               <span class="detail-symbol" id="detailSymbol">--</span>
               <span class="detail-name" id="detailName">--</span>
               <span class="sector-tag" id="detailSector">--</span>
+              <button type="button" class="btn-ghost" id="detailCustomToggleBtn" style="padding:4px 10px;font-size:0.74rem;">⭐ 加入自定模拟</button>
             </div>
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:4px;">
               <span class="detail-price" id="detailPrice">--</span>
@@ -919,6 +978,9 @@
 
       renderTradeSignals(b.top_bullish || [], b.top_bearish || [], b.generated_at_myt);
       if (b.journal) renderJournal(b.journal.summary, b.journal.records || [], b.journal.daily_stats || []);
+      populateCustomDatalist(b.stocks || []);
+      syncCustomDailySim(b);
+      renderCustomSim();
       renderWatchlist();
       selectStock(state.selectedSymbol);
     }
@@ -1207,6 +1269,7 @@
       const scoreEl = document.getElementById("detailScore");
       scoreEl.textContent = `潜力评分: ${s.potential_score} / 100`;
       scoreEl.className = `score-pill ${s.potential_score >= 70 ? "score-high" : s.potential_score >= 50 ? "score-mid" : "score-low"}`;
+      updateDetailCustomBtn(s.symbol);
 
       const b = s.score_breakdown;
       document.getElementById("factorBreakdown").innerHTML = `
@@ -1399,6 +1462,289 @@
       document.getElementById("trendSliderVal").textContent = "0%";
       document.getElementById("volSliderVal").textContent = "1.0x";
       selectStock(state.selectedSymbol);
+    });
+
+    // --- User Custom Simulation (Daily Pre-Market AI Up/Down Judgment) ---
+    const CUSTOM_WL_KEY = "bursa_custom_watchlist_v1";
+    const CUSTOM_SIM_KEY = "bursa_custom_sim_v1";
+    const CUSTOM_GH_KEY = "bursa_custom_gh_pat_v1";
+
+    function getCustomWatchlist() {
+      let local = [];
+      try {
+        const parsed = JSON.parse(localStorage.getItem(CUSTOM_WL_KEY) || "[]");
+        if (Array.isArray(parsed)) local = parsed;
+      } catch (_) {}
+      const remote = (state.bundle && Array.isArray(state.bundle.custom_watchlist)) ? state.bundle.custom_watchlist : [];
+      return [...new Set([...remote, ...local].map((x) => String(x).trim().toUpperCase()).filter(Boolean))];
+    }
+
+    function saveCustomWatchlist(list) {
+      const clean = [...new Set(list.map((x) => String(x).trim().toUpperCase()).filter(Boolean))];
+      localStorage.setItem(CUSTOM_WL_KEY, JSON.stringify(clean));
+      syncCustomWatchlistToGitHub(clean);
+      return clean;
+    }
+
+    function getCustomSimHistory() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(CUSTOM_SIM_KEY) || "{}");
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function saveCustomSimHistory(hist) {
+      localStorage.setItem(CUSTOM_SIM_KEY, JSON.stringify(hist));
+    }
+
+    function populateCustomDatalist(stocks) {
+      const dl = document.getElementById("customStockDatalist");
+      if (!dl || dl.options.length > 0) return;
+      const frag = document.createDocumentFragment();
+      stocks.forEach((s) => {
+        if (s.symbol.startsWith("^")) return;
+        const opt = document.createElement("option");
+        opt.value = `${s.symbol} - ${s.name}`;
+        frag.appendChild(opt);
+      });
+      dl.appendChild(frag);
+    }
+
+    function resolveCustomSymbol(rawVal) {
+      const val = String(rawVal || "").trim().toUpperCase();
+      if (!val) return null;
+      const stocks = (state.bundle && state.bundle.stocks) || [];
+      const firstToken = val.split(/\s+/)[0];
+      const byExact = stocks.find((s) => s.symbol === firstToken || s.symbol === val || s.symbol === `${firstToken}.KL`);
+      if (byExact) return byExact.symbol;
+      const byName = stocks.find((s) => !s.symbol.startsWith("^") && s.name.toUpperCase().includes(val));
+      return byName ? byName.symbol : null;
+    }
+
+    function syncCustomDailySim(bundle) {
+      if (!bundle || !Array.isArray(bundle.stocks)) return;
+      const todayKey = String(bundle.generated_at_myt || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+      const wl = getCustomWatchlist();
+      const stockMap = new Map(bundle.stocks.map((s) => [s.symbol, s]));
+      const hist = getCustomSimHistory();
+      if (!hist[todayKey]) hist[todayKey] = {};
+
+      wl.forEach((sym) => {
+        const s = stockMap.get(sym);
+        if (!s) return;
+        const sig = s.signals || {};
+        const dir = sig.today_dir || ((sig.prob_up_1d ?? 50) >= 50 ? "UP" : "DOWN");
+        const probUp = sig.today_prob_up ?? sig.prob_up_1d ?? 50;
+        const expRet = sig.today_exp_ret ?? sig.expected_return_1d ?? 0;
+        const prev = hist[todayKey][sym];
+        if (!prev) {
+          hist[todayKey][sym] = {
+            symbol: sym,
+            name: s.name,
+            ai_dir: dir,
+            today_prob_up: probUp,
+            today_exp_ret: expRet,
+            entry_price: dir === "UP" ? s.price : null,
+            current_price: s.price,
+            actual_chg_pct: s.change_pct,
+            pnl_myr: 0,
+            pnl_pct: 0,
+          };
+        } else {
+          prev.current_price = s.price;
+          prev.actual_chg_pct = s.change_pct;
+          prev.today_prob_up = probUp;
+          prev.today_exp_ret = expRet;
+          if (prev.ai_dir === "UP" && prev.entry_price) {
+            prev.pnl_myr = Number((s.price - prev.entry_price).toFixed(3));
+            prev.pnl_pct = Number((((s.price - prev.entry_price) / prev.entry_price) * 100).toFixed(2));
+          }
+        }
+      });
+      saveCustomSimHistory(hist);
+    }
+
+    function updateDetailCustomBtn(symbol) {
+      const btn = document.getElementById("detailCustomToggleBtn");
+      if (!btn || !symbol || symbol.startsWith("^")) {
+        if (btn) btn.style.display = "none";
+        return;
+      }
+      btn.style.display = "inline-flex";
+      const inList = getCustomWatchlist().includes(symbol);
+      btn.textContent = inList ? "★ 已在自定模拟" : "⭐ 加入自定模拟";
+      btn.style.borderColor = inList ? "var(--accent)" : "";
+      btn.style.color = inList ? "var(--accent)" : "";
+    }
+
+    function toggleCustomSymbol(symbol) {
+      if (!symbol || symbol.startsWith("^")) return;
+      const wl = getCustomWatchlist();
+      const idx = wl.indexOf(symbol);
+      if (idx >= 0) wl.splice(idx, 1);
+      else wl.push(symbol);
+      saveCustomWatchlist(wl);
+      syncCustomDailySim(state.bundle);
+      renderCustomSim();
+      updateDetailCustomBtn(state.selectedSymbol);
+    }
+
+    function renderCustomSim() {
+      const b = state.bundle;
+      if (!b || !Array.isArray(b.stocks)) return;
+      const wl = getCustomWatchlist();
+      const todayKey = String(b.generated_at_myt || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
+      const stockMap = new Map(b.stocks.map((s) => [s.symbol, s]));
+      const hist = getCustomSimHistory();
+      const todayRecs = hist[todayKey] || {};
+
+      document.getElementById("customCountChip").textContent = `${wl.length} 只`;
+      document.getElementById("customStatCount").textContent = `${wl.length} 只`;
+
+      let upCnt = 0;
+      let downCnt = 0;
+      const tbody = document.getElementById("customSimBody");
+      tbody.innerHTML = "";
+
+      if (wl.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:18px;">暂无自定股票，请在上方搜索或点击个股旁的「⭐ 加入自定模拟」。</td></tr>`;
+      } else {
+        wl.forEach((sym, idx) => {
+          const s = stockMap.get(sym);
+          if (!s) return;
+          const sig = s.signals || {};
+          const rec = todayRecs[sym] || {};
+          const dir = rec.ai_dir || sig.today_dir || "UP";
+          const probUp = rec.today_prob_up ?? sig.today_prob_up ?? 50;
+          const expRet = rec.today_exp_ret ?? sig.today_exp_ret ?? 0;
+          if (dir === "UP") upCnt += 1;
+          else downCnt += 1;
+
+          const chgCls = s.change_pct > 0 ? "chg-up" : s.change_pct < 0 ? "chg-down" : "chg-flat";
+          const dirBadge = dir === "UP"
+            ? `<span class="chg-badge chg-up">AI 看涨 (${probUp}%)</span>`
+            : `<span class="chg-badge chg-down">AI 看跌 (${(100 - probUp).toFixed(1)}%)</span>`;
+          const expTxt = `预期今日 ${expRet > 0 ? "+" : ""}${expRet}%`;
+
+          let simHtml = "";
+          if (dir === "UP") {
+            const pnl = rec.pnl_myr ?? 0;
+            const pnlPct = rec.pnl_pct ?? 0;
+            const pColor = pnl > 0 ? "var(--up)" : pnl < 0 ? "var(--down)" : "var(--text-muted)";
+            simHtml = `<div style="color:${pColor};font-weight:700;">模拟买入 1 股 (${pnl > 0 ? "+" : ""}${pnl.toFixed(3)} / ${pnlPct > 0 ? "+" : ""}${pnlPct}%)</div>`;
+          } else {
+            simHtml = `<div style="color:var(--text-muted);font-weight:600;">AI 看跌 · 空仓观望</div>`;
+          }
+
+          const tr = document.createElement("tr");
+          tr.className = "signal-row";
+          tr.innerHTML = `
+            <td class="mono" data-label="自选 #" style="font-weight:700;color:var(--text-muted);">${idx + 1}</td>
+            <td style="cursor:pointer;"><div class="mono" style="font-weight:700;">${s.symbol}</div><div class="stock-sub" style="font-size:0.72rem;color:var(--text-muted);">${s.name}</div></td>
+            <td class="mono"><div style="font-weight:700;">${fmtPrice(s.price, s.currency)}</div><div><span class="chg-badge ${chgCls}" style="font-size:0.68rem;">${s.change_pct > 0 ? "+" : ""}${s.change_pct.toFixed(2)}%</span></div></td>
+            <td>${dirBadge}<div class="mono" style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">${expTxt}</div></td>
+            <td class="mono">${simHtml}<button type="button" class="btn-ghost custom-remove-btn" data-sym="${s.symbol}" style="padding:2px 8px;font-size:0.68rem;margin-top:4px;">移除</button></td>
+          `;
+          tr.querySelector("td:nth-child(2)").addEventListener("click", () => {
+            selectStock(s.symbol);
+            document.getElementById("chartSection").scrollIntoView({ behavior: "smooth" });
+          });
+          tr.querySelector(".custom-remove-btn").addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleCustomSymbol(s.symbol);
+          });
+          tbody.appendChild(tr);
+        });
+      }
+
+      document.getElementById("customStatUpDown").textContent = `${upCnt} 看涨 / ${downCnt} 看跌`;
+
+      let totalPnl = 0;
+      let totalInvested = 0;
+      let correct = 0;
+      let evaluated = 0;
+      Object.values(hist).forEach((dayObj) => {
+        Object.values(dayObj || {}).forEach((r) => {
+          if (r.ai_dir === "UP" && r.entry_price) {
+            totalInvested += Number(r.entry_price);
+            totalPnl += Number(r.pnl_myr || 0);
+          }
+          if (typeof r.actual_chg_pct === "number") {
+            evaluated += 1;
+            if ((r.ai_dir === "UP" && r.actual_chg_pct >= 0) || (r.ai_dir === "DOWN" && r.actual_chg_pct < 0)) {
+              correct += 1;
+            }
+          }
+        });
+      });
+      const retPct = totalInvested > 0 ? (totalPnl / totalInvested) * 100 : 0;
+      const pnlEl = document.getElementById("customStatPnl");
+      pnlEl.textContent = `${totalPnl > 0 ? "+" : ""}${totalPnl.toFixed(3)} MYR (${retPct > 0 ? "+" : ""}${retPct.toFixed(2)}%)`;
+      pnlEl.style.color = totalPnl > 0 ? "var(--up)" : totalPnl < 0 ? "var(--down)" : "var(--text-main)";
+      document.getElementById("customStatAcc").textContent = evaluated > 0 ? `${((correct / evaluated) * 100).toFixed(1)}% (${correct}/${evaluated})` : "--";
+    }
+
+    async function syncCustomWatchlistToGitHub(list) {
+      const token = localStorage.getItem(CUSTOM_GH_KEY);
+      const statusEl = document.getElementById("customSyncStatus");
+      if (!token) return;
+      try {
+        if (statusEl) statusEl.textContent = "同步中...";
+        const apiUrl = "https://api.github.com/repos/WilChew/bursa-predictor/contents/custom_watchlist.json";
+        const getResp = await fetch(apiUrl, { headers: { Authorization: `Bearer ${token}` } });
+        const meta = getResp.ok ? await getResp.json() : {};
+        const contentB64 = btoa(unescape(encodeURIComponent(JSON.stringify(list, null, 2) + "\n")));
+        const putResp = await fetch(apiUrl, {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: "Update custom_watchlist.json from dashboard",
+            content: contentB64,
+            sha: meta.sha || undefined,
+          }),
+        });
+        if (statusEl) statusEl.textContent = putResp.ok ? "✅ 已同步至云端" : `⚠️ 同步失败 (${putResp.status})`;
+      } catch (err) {
+        if (statusEl) statusEl.textContent = "⚠️ 网络同步失败";
+      }
+    }
+
+    document.getElementById("addCustomStockBtn").addEventListener("click", () => {
+      const input = document.getElementById("customStockInput");
+      const sym = resolveCustomSymbol(input.value);
+      if (!sym) {
+        input.placeholder = "未找到该股票，请输入正确代码或名称...";
+        return;
+      }
+      const wl = getCustomWatchlist();
+      if (!wl.includes(sym)) {
+        wl.push(sym);
+        saveCustomWatchlist(wl);
+        syncCustomDailySim(state.bundle);
+        renderCustomSim();
+        updateDetailCustomBtn(state.selectedSymbol);
+      }
+      input.value = "";
+    });
+
+    document.getElementById("detailCustomToggleBtn").addEventListener("click", () => {
+      toggleCustomSymbol(state.selectedSymbol);
+    });
+
+    document.getElementById("toggleCustomSyncBtn").addEventListener("click", () => {
+      const bar = document.getElementById("customSyncBar");
+      bar.style.display = bar.style.display === "none" ? "flex" : "none";
+      const existing = localStorage.getItem(CUSTOM_GH_KEY) || "";
+      if (existing) document.getElementById("customGhTokenInput").value = existing;
+    });
+
+    document.getElementById("saveCustomGhTokenBtn").addEventListener("click", () => {
+      const val = document.getElementById("customGhTokenInput").value.trim();
+      if (val) localStorage.setItem(CUSTOM_GH_KEY, val);
+      else localStorage.removeItem(CUSTOM_GH_KEY);
+      syncCustomWatchlistToGitHub(getCustomWatchlist());
     });
   </script>
 </body>

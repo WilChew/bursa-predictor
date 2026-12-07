@@ -350,6 +350,9 @@ def batch_analyze_news_with_gemini(
         '  "prob_up_7d": number (5.0 to 92.0) — your judged 7-day upside probability %;\n'
         '  "expected_return_7d": number (-20.0 to +25.0) — your judged 7-day expected return % (positive for gains, negative for drops);\n'
         '  "predicted_up_days": integer (2 to 7) — optimal holding/upside trading days;\n'
+        '  "today_dir": "UP" | "DOWN" — pre-market/intraday judgment for TODAY\'s direction;\n'
+        '  "today_prob_up": number (10.0 to 90.0) — probability % that TODAY closes higher;\n'
+        '  "today_exp_ret": number (-8.0 to +8.0) — expected % move for TODAY;\n'
         '  "score": integer (-100 to +100) — news & catalyst conviction score;\n'
         '  "reason": concise Chinese summary <= 16 chars.\n\n'
         "Analyzed Candidates:\n" + "\n".join(lines)
@@ -366,7 +369,7 @@ def batch_analyze_news_with_gemini(
     for model_name in ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite"):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
         try:
-            resp = _http_session.post(url, json=payload, timeout=30)
+            resp = _http_session.post(url, json=payload, timeout=45)
             if resp.status_code == 404:
                 logger.warning("Gemini model %s returned 404, trying fallback...", model_name)
                 continue
@@ -398,11 +401,21 @@ def batch_analyze_news_with_gemini(
                         p7_val = float(val.get("prob_up_7d", base_p7))
                         ret_val = float(val.get("expected_return_7d", base_ret))
                         days_val = int(round(float(val.get("predicted_up_days", base_days))))
+                        t_prob = float(val.get("today_prob_up", 55.0 if act == "BUY" else (42.0 if act == "SELL" else 50.0)))
+                        t_prob = round(max(10.0, min(90.0, t_prob)), 1)
+                        t_dir = str(val.get("today_dir", "UP" if t_prob >= 50.0 else "DOWN")).strip().upper()
+                        if t_dir not in ("UP", "DOWN"):
+                            t_dir = "UP" if t_prob >= 50.0 else "DOWN"
+                        t_ret = float(val.get("today_exp_ret", 0.5 if t_dir == "UP" else -0.5))
+                        t_ret = round(max(-8.0, min(8.0, t_ret)), 2)
                         out[sym] = {
                             "action": act,
                             "prob_up_7d": round(max(5.0, min(92.0, p7_val)), 1),
                             "expected_return_7d": round(max(-20.0, min(25.0, ret_val)), 2),
                             "predicted_up_days": max(2, min(7, days_val)),
+                            "today_dir": t_dir,
+                            "today_prob_up": t_prob,
+                            "today_exp_ret": t_ret,
                             "score": round(s_val / 100.0, 3),
                             "score_100": round(s_val, 1),
                             "reason": str(val.get("reason", ""))[:30],

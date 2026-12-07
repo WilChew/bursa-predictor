@@ -83,6 +83,14 @@ def main() -> None:
                 errors += 1
 
     all_results = sorted(results_map.values(), key=lambda x: x["potential_score"], reverse=True)
+    for s in all_results:
+        sig = s.get("signals") or {}
+        if "today_dir" not in sig:
+            p1 = float(sig.get("prob_up_1d", 50.0))
+            sig["today_dir"] = "UP" if p1 >= 50.0 else "DOWN"
+            sig["today_prob_up"] = p1
+            sig["today_exp_ret"] = float(sig.get("expected_return_1d", 0.0))
+            sig["today_ai"] = False
     logger.info("Scan finished: %d valid stocks, %d skipped.", len(all_results), errors)
 
     # Populate backend._scan_state so journal helpers can read latest prices
@@ -103,7 +111,22 @@ def main() -> None:
             s for s in all_results if not s["symbol"].startswith("^") and s["price"] >= 0.10
         ]
 
-    # Pre-select top 35 bullish & top 20 bearish candidates, then fetch company-specific news & re-score
+    # Load user's persistent custom watchlist if present
+    custom_watchlist_path = ROOT_DIR / "custom_watchlist.json"
+    custom_syms: list[str] = []
+    if custom_watchlist_path.exists():
+        try:
+            loaded_cw = json.loads(custom_watchlist_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_cw, list):
+                custom_syms = [
+                    backend.normalize_symbol(str(x))
+                    for x in loaded_cw
+                    if str(x).strip() and backend.normalize_symbol(str(x)) in results_map
+                ]
+        except Exception as exc:
+            logger.warning("Failed to load custom_watchlist.json: %s", exc)
+
+    # Pre-select top 35 bullish, top 20 bearish, top 25 most liquid blue-chips, plus user's custom watchlist
     pre_bull = sorted(
         [s for s in liquid_indiv if 2 <= s["signals"]["predicted_up_days"] <= 7],
         key=lambda x: x["signals"]["bullish_rank_score"],
@@ -114,8 +137,13 @@ def main() -> None:
         key=lambda x: x["signals"]["bearish_rank_score"],
         reverse=True,
     )[:20]
-    candidate_syms = list({s["symbol"] for s in (pre_bull + pre_bear)})
-    logger.info("Fetching company-specific news for %d top candidates...", len(candidate_syms))
+    pre_liquid = sorted(
+        liquid_indiv,
+        key=lambda x: float(x.get("price", 0.0)) * float(x.get("avg_vol_20", 0.0)),
+        reverse=True,
+    )[:25]
+    candidate_syms = list({s["symbol"] for s in (pre_bull + pre_bear + pre_liquid)} | set(custom_syms))
+    logger.info("Fetching company-specific news for %d candidates (incl. %d custom)...", len(candidate_syms), len(custom_syms))
 
     # Fetch ^KLSE benchmark first for relative strength (Alpha) & market regime
     klse_ret_20d = 0.0
@@ -214,6 +242,10 @@ def main() -> None:
                     item["signals"]["target_gain_pct"] = gain_pct
                     item["signals"]["target_sell_price"] = round(float(item["price"]) * (1.0 + gain_pct / 100.0), 3)
                 item["signals"]["ai_action"] = ai_act
+                item["signals"]["today_dir"] = str(ai.get("today_dir", "UP"))
+                item["signals"]["today_prob_up"] = float(ai.get("today_prob_up", item["signals"].get("prob_up_1d", 50.0)))
+                item["signals"]["today_exp_ret"] = float(ai.get("today_exp_ret", item["signals"].get("expected_return_1d", 0.0)))
+                item["signals"]["today_ai"] = True
                 prob_delta = new_p7 - old_p7
                 act_bull_delta = 15.0 if ai_act == "BUY" else (-25.0 if ai_act == "SELL" else 0.0)
                 act_bear_delta = 18.0 if ai_act == "SELL" else (-15.0 if ai_act == "BUY" else 0.0)
@@ -229,6 +261,14 @@ def main() -> None:
             pass
 
     all_results = sorted(results_map.values(), key=lambda x: x["potential_score"], reverse=True)
+    for s in all_results:
+        sig = s.get("signals") or {}
+        if "today_dir" not in sig:
+            p1 = float(sig.get("prob_up_1d", 50.0))
+            sig["today_dir"] = "UP" if p1 >= 50.0 else "DOWN"
+            sig["today_prob_up"] = p1
+            sig["today_exp_ret"] = float(sig.get("expected_return_1d", 0.0))
+            sig["today_ai"] = False
     with backend._scan_lock:
         backend._scan_state["results"] = results_map
 
@@ -315,6 +355,7 @@ def main() -> None:
     seen_det = set()
     priority_syms = (
         ["^KLSE"]
+        + custom_syms
         + [s["symbol"] for s in top_bullish]
         + [s["symbol"] for s in top_bearish]
         + [r["symbol"] for r in (journal_data.get("records") or [])]
@@ -374,6 +415,7 @@ def main() -> None:
             "updated_at_myt": news_ctx["updated_at_myt"],
             "headlines": news_ctx["headlines"][:6],
         },
+        "custom_watchlist": custom_syms,
         "stocks": all_results,
         "top_bullish": top_bullish,
         "top_bearish": top_bearish,
