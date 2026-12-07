@@ -112,7 +112,7 @@ def main() -> None:
         ]
 
     # Load user's persistent custom watchlist if present
-    custom_watchlist_path = ROOT_DIR / "custom_watchlist.json"
+    custom_watchlist_path = Path(ROOT_DIR) / "custom_watchlist.json"
     custom_syms: list[str] = []
     if custom_watchlist_path.exists():
         try:
