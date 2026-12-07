@@ -112,11 +112,12 @@ def main() -> None:
         ]
 
     # Load user's persistent custom watchlist if present
-    custom_watchlist_path = Path(ROOT_DIR) / "custom_watchlist.json"
+    custom_watchlist_path = os.path.join(ROOT_DIR, "custom_watchlist.json")
     custom_syms: list[str] = []
-    if custom_watchlist_path.exists():
+    if os.path.exists(custom_watchlist_path):
         try:
-            loaded_cw = json.loads(custom_watchlist_path.read_text(encoding="utf-8"))
+            with open(custom_watchlist_path, "r", encoding="utf-8") as cw_file:
+                loaded_cw = json.load(cw_file)
             if isinstance(loaded_cw, list):
                 custom_syms = [
                     backend.normalize_symbol(str(x))
