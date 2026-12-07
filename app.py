@@ -62,6 +62,7 @@ CORS(app)
 
 DASHBOARD_PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "")
 CRON_SECRET = os.environ.get("CRON_SECRET", "")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
 MYT = timezone(timedelta(hours=8))
 CACHE_TTL_SECONDS = 300  # 5-minute cache for individual stock data
@@ -307,8 +308,77 @@ def get_stock_news_sentiment(
         "macro_score_100": ctx["macro_score_100"],
         "macro_label": ctx["macro_label"],
         "matched_count": len(matched),
+        "ai_powered": False,
+        "ai_reason": "",
         "headlines": (matched if matched else ctx["headlines"])[:5],
     }
+
+
+def batch_analyze_news_with_gemini(
+    candidates_news: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Use Gemini 2.5 Flash to batch-score candidate stock headlines in a single API call."""
+    api_key = os.environ.get("GEMINI_API_KEY", "") or GEMINI_API_KEY
+    if not api_key or not candidates_news:
+        return {}
+
+    lines: list[str] = []
+    for sym, info in candidates_news.items():
+        titles = [h["title"] for h in (info.get("headlines") or [])[:4]]
+        if titles:
+            lines.append(f"- {sym} ({info.get('name', sym)}): " + " | ".join(titles))
+    if not lines:
+        return {}
+
+    prompt = (
+        "You are a Bursa Malaysia equity quant analyst. Evaluate the short-term (2-7 trading days) "
+        "price impact of each stock's recent news headlines.\n"
+        "Return ONLY valid JSON mapping each symbol to an object with:\n"
+        '  "score": integer from -100 (strong bearish catalyst: profit plunge, lawsuit, downgrade, loss) '
+        "to +100 (strong bullish catalyst: contract win, profit surge, special dividend, upgrade), 0 if neutral/noise;\n"
+        '  "reason": concise Chinese summary <= 16 chars (e.g. "净利大增获新合约" or "业绩下滑承压" or "新闻中性无重大催化").\n\n'
+        "Stocks & Headlines:\n" + "\n".join(lines)
+    )
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.1,
+            "responseMimeType": "application/json",
+        },
+    }
+
+    try:
+        resp = _http_session.post(url, json=payload, timeout=30)
+        if resp.status_code != 200:
+            logger.warning("Gemini API HTTP %s: %s", resp.status_code, resp.text[:200])
+            return {}
+        data = resp.json()
+        text = (
+            data.get("candidates", [{}])[0]
+            .get("content", {})
+            .get("parts", [{}])[0]
+            .get("text", "")
+        )
+        if not text:
+            return {}
+        parsed = json.loads(text)
+        out: dict[str, dict[str, Any]] = {}
+        if isinstance(parsed, dict):
+            for sym, val in parsed.items():
+                if isinstance(val, dict) and "score" in val:
+                    s_val = float(max(-100.0, min(100.0, float(val["score"]))))
+                    out[sym] = {
+                        "score": round(s_val / 100.0, 3),
+                        "score_100": round(s_val, 1),
+                        "reason": str(val.get("reason", ""))[:30],
+                    }
+        logger.info("Gemini AI news scoring succeeded for %d stocks.", len(out))
+        return out
+    except Exception as exc:
+        logger.warning("Gemini batch news analysis failed (falling back to local NLP): %s", exc)
+        return {}
 
 
 def normalize_symbol(raw_symbol: str) -> str:

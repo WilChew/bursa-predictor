@@ -138,25 +138,49 @@ def main() -> None:
     }
     logger.info("Market regime: %s (KLSE 20d: %.2f%%)", market_regime["label"], klse_ret_20d)
 
-    def _rescore_with_specific_news(sym: str) -> dict[str, Any]:
+    # Step 1: Fetch company-specific news for top candidates in parallel
+    candidate_news_map: dict[str, dict[str, Any]] = {}
+
+    def _fetch_cand_news(sym: str) -> tuple[str, dict[str, Any]]:
         raw = backend._fetch_raw_stock(sym, force_refresh=False)
-        news_info = backend.get_stock_news_sentiment(sym, raw["name"], raw["sector"], fetch_specific=True)
-        forecast = backend.run_forecast_model(
-            raw["_close_series"],
-            sym,
-            news_sentiment=float(news_info["score"]),
-        )
-        score = backend.compute_potential_score(raw, forecast)
-        return backend._build_summary_item(raw, forecast, score, news_info, klse_ret_20d=klse_ret_20d)
+        n_info = backend.get_stock_news_sentiment(sym, raw["name"], raw["sector"], fetch_specific=True)
+        return sym, {"name": raw["name"], "news_info": n_info, "headlines": n_info.get("headlines", [])}
 
     with ThreadPoolExecutor(max_workers=10) as executor:
-        futs = {executor.submit(_rescore_with_specific_news, sym): sym for sym in candidate_syms}
-        for fut in as_completed(futs):
+        for fut in as_completed({executor.submit(_fetch_cand_news, sym): sym for sym in candidate_syms}):
             try:
-                updated = fut.result()
-                results_map[updated["symbol"]] = updated
+                sym, info_obj = fut.result()
+                candidate_news_map[sym] = info_obj
             except Exception:
                 pass
+
+    # Step 2: Single-batch Gemini AI news sentiment refinement (falls back gracefully if unavailable)
+    ai_scores = backend.batch_analyze_news_with_gemini(candidate_news_map)
+
+    for sym, info_obj in candidate_news_map.items():
+        try:
+            raw = backend._fetch_raw_stock(sym, force_refresh=False)
+            news_info = dict(info_obj["news_info"])
+            if sym in ai_scores:
+                ai = ai_scores[sym]
+                # Blend 75% Gemini AI stock assessment + 25% macro Bursa sentiment
+                blended = 0.75 * float(ai["score"]) + 0.25 * float(news_ctx["macro_score"])
+                blended_100 = round(blended * 100.0, 1)
+                news_info["score"] = round(blended, 3)
+                news_info["score_100"] = blended_100
+                news_info["label"] = "利好" if blended > 0.08 else ("利空" if blended < -0.08 else "中性")
+                news_info["ai_powered"] = True
+                news_info["ai_reason"] = ai.get("reason", "")
+
+            forecast = backend.run_forecast_model(
+                raw["_close_series"],
+                sym,
+                news_sentiment=float(news_info["score"]),
+            )
+            score = backend.compute_potential_score(raw, forecast)
+            results_map[sym] = backend._build_summary_item(raw, forecast, score, news_info, klse_ret_20d=klse_ret_20d)
+        except Exception:
+            pass
 
     all_results = sorted(results_map.values(), key=lambda x: x["potential_score"], reverse=True)
     with backend._scan_lock:
@@ -245,8 +269,12 @@ def main() -> None:
     for sym in detail_symbols:
         try:
             raw = backend._fetch_raw_stock(sym, force_refresh=False)
-            fetch_spec = sym in specific_news_set
-            news_info = backend.get_stock_news_sentiment(sym, raw["name"], raw["sector"], fetch_specific=fetch_spec)
+            # Reuse Gemini-refined news_info if already computed for this symbol
+            if sym in results_map and isinstance(results_map[sym].get("news_sentiment"), dict) and results_map[sym]["news_sentiment"].get("headlines"):
+                news_info = results_map[sym]["news_sentiment"]
+            else:
+                fetch_spec = sym in specific_news_set
+                news_info = backend.get_stock_news_sentiment(sym, raw["name"], raw["sector"], fetch_specific=fetch_spec)
             forecast = backend.run_forecast_model(
                 raw["_close_series"],
                 sym,
