@@ -470,7 +470,7 @@
         grid-column: 1 / 2;
         min-width: 0;
       }
-      .mobile-card-table td:nth-child(2) > div:last-child {
+      .mobile-card-table td:nth-child(2) .stock-sub {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -486,14 +486,28 @@
       .mobile-card-table td:nth-child(n+4):not(:last-child) {
         font-size: 0.76rem;
       }
-      /* Last column (Sell Timing / Risk Reason / Auto Rule) full width */
-      .mobile-card-table td:last-child {
+      /* Last column (Risk Reason / Auto Rule) full width */
+      .mobile-card-table:not(.bullish-compact-table) td:last-child {
         grid-column: 1 / -1;
         padding-top: 6px;
         margin-top: 2px;
         border-top: 1px dashed rgba(44, 65, 104, 0.7);
         min-width: 0;
         white-space: normal;
+      }
+      /* Compact 5-column Top 10 Buyable mobile card: col 4 left, col 5 right */
+      .bullish-compact-table td:nth-child(4) {
+        grid-column: 1 / 2;
+        font-size: 0.76rem;
+        padding-top: 4px;
+        border-top: 1px dashed rgba(44, 65, 104, 0.5);
+      }
+      .bullish-compact-table td:nth-child(5) {
+        grid-column: 2 / 3;
+        text-align: right;
+        font-size: 0.76rem;
+        padding-top: 4px;
+        border-top: 1px dashed rgba(44, 65, 104, 0.5);
       }
     }
   </style>
@@ -557,21 +571,20 @@
       <div class="signal-panel" id="bullishPanel">
         <div class="signal-panel-header">
           <div class="signal-panel-title">
-            <span>📈 今日建议买入 Top 10 潜力股 & 卖出时机</span>
+            <span>📈 今日建议买入 Top 10 潜力股</span>
             <span class="signal-badge-bull" id="regimeBadge">可买入 · 7天内波段</span>
           </div>
           <span class="mono" style="font-size:0.72rem;color:var(--text-muted);" id="bullishSignalTime">--</span>
         </div>
         <div class="signal-table-wrap">
-          <table class="signal-table mobile-card-table">
+          <table class="signal-table mobile-card-table bullish-compact-table">
             <thead>
               <tr>
                 <th>#</th>
-                <th>代码 / 名称</th>
+                <th>代码 / AI研判</th>
                 <th>现价</th>
-                <th>预测上涨天数</th>
-                <th>目标卖价 / 止损</th>
-                <th>几时适合卖（波段建议）</th>
+                <th>预计周期</th>
+                <th>目标 / 止损</th>
               </tr>
             </thead>
             <tbody id="topBullishBody"></tbody>
@@ -900,7 +913,7 @@
       const reg = b.market_regime || {};
       const regEl = document.getElementById("regimeBadge");
       if (regEl && reg.label) {
-        regEl.textContent = `大盘: ${reg.label} · 行业分散`;
+        regEl.textContent = `大盘: ${reg.label}`;
         regEl.className = reg.is_defensive ? "signal-badge-bear" : "signal-badge-bull";
       }
 
@@ -922,22 +935,20 @@
         const ns100 = ns.score_100 ?? 0;
         const nsCls = ns100 > 8 ? "chg-up" : ns100 < -8 ? "chg-down" : "chg-flat";
         const nsBadge = `<span class="chg-badge ${nsCls}" style="font-size:0.68rem;">${ns.ai_powered ? "🤖" : "📰"} ${ns.label || "中性"} ${ns100 > 0 ? "+" : ""}${ns100}</span>`;
-        const aiNote = ns.ai_reason ? `<div style="font-size:0.68rem;color:var(--accent);margin-top:2px;">🤖 AI研判: ${ns.ai_reason}</div>` : "";
+        const aiNote = ns.ai_reason ? `<div style="font-size:0.7rem;color:var(--accent);margin-top:2px;">🤖 ${ns.ai_reason}</div>` : "";
         const tr = document.createElement("tr");
         tr.className = "signal-row";
         tr.addEventListener("click", () => {
           selectStock(s.symbol);
           if (window.innerWidth <= 768) document.getElementById("chartSection").scrollIntoView({ behavior: "smooth" });
         });
-        const btWin = sig.bt_win_rate !== undefined ? `回测胜率 ${sig.bt_win_rate}%` : "";
-        const alphaStr = sig.alpha_20d !== undefined ? `Alpha ${sig.alpha_20d > 0 ? "+" : ""}${sig.alpha_20d}%` : "";
+        const peakShort = (sig.peak_date || "--").replace(/^\d{4}-/, "");
         tr.innerHTML = `
           <td class="mono" data-label="买入排名 #" style="font-weight:700;color:${idx < 3 ? "var(--warn)" : "var(--text-muted)"};">${idx + 1}</td>
-          <td><div class="mono" style="font-weight:700;">${s.symbol} ${nsBadge}</div><div style="font-size:0.72rem;color:var(--text-muted);">${s.name} · ${s.sector}</div>${aiNote}</td>
+          <td><div class="mono" style="font-weight:700;">${s.symbol} ${nsBadge}</div><div class="stock-sub" style="font-size:0.72rem;color:var(--text-muted);">${s.name}</div>${aiNote}</td>
           <td class="mono" style="font-weight:700;">${fmtPrice(s.price, s.currency)}</td>
-          <td><span class="chg-badge chg-up">预计涨 ${sig.predicted_up_days ?? "--"} 天</span><div class="mono" style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">7日概率 ${sig.prob_up_7d ?? "--"}% · ${btWin}</div><div class="mono" style="font-size:0.68rem;color:var(--accent);">${alphaStr} · 至 ${sig.peak_date || "--"}</div></td>
+          <td><span class="chg-badge chg-up">预计涨 ${sig.predicted_up_days ?? "--"} 天</span><div class="mono" style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">概率 ${sig.prob_up_7d ?? "--"}% · 至 ${peakShort}</div></td>
           <td class="mono"><div style="color:var(--up);font-weight:700;">${fmtPrice(sig.target_sell_price, s.currency)} (+${sig.target_gain_pct ?? 0}%)</div><div style="font-size:0.7rem;color:var(--text-muted);">止损 ${fmtPrice(sig.stop_loss_price, s.currency)}</div></td>
-          <td class="sell-timing-text">${sig.sell_timing || "--"}</td>
         `;
         bullBody.appendChild(tr);
       });
@@ -949,7 +960,7 @@
         const ns = s.news_sentiment || {};
         const ns100 = ns.score_100 ?? 0;
         const nsCls = ns100 > 8 ? "chg-up" : ns100 < -8 ? "chg-down" : "chg-flat";
-        const nsBadge = `<span class="chg-badge ${nsCls}" style="font-size:0.68rem;">📰 ${ns.label || "中性"} ${ns100 > 0 ? "+" : ""}${ns100}</span>`;
+        const nsBadge = `<span class="chg-badge ${nsCls}" style="font-size:0.68rem;">${ns.ai_powered ? "🤖" : "📰"} ${ns.label || "中性"} ${ns100 > 0 ? "+" : ""}${ns100}</span>`;
         const tr = document.createElement("tr");
         tr.className = "signal-row";
         tr.addEventListener("click", () => {
@@ -959,7 +970,7 @@
         const exp7 = sig.expected_return_7d ?? 0;
         tr.innerHTML = `
           <td class="mono" data-label="预警排名 #" style="font-weight:700;color:${idx < 3 ? "var(--down)" : "var(--text-muted)"};">${idx + 1}</td>
-          <td><div class="mono" style="font-weight:700;">${s.symbol} ${nsBadge}</div><div style="font-size:0.72rem;color:var(--text-muted);">${s.name} · ${s.sector}</div></td>
+          <td><div class="mono" style="font-weight:700;">${s.symbol} ${nsBadge}</div><div class="stock-sub" style="font-size:0.72rem;color:var(--text-muted);">${s.name}</div></td>
           <td class="mono" style="font-weight:700;">${fmtPrice(s.price, s.currency)}</td>
           <td><span class="chg-badge chg-down">${sig.prob_down_7d ?? "--"}%</span><div class="mono" style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">今日 ${sig.prob_down_1d ?? "--"}%</div></td>
           <td class="mono"><div style="color:var(--down);font-weight:700;">${exp7 > 0 ? "+" : ""}${exp7}%</div><div style="font-size:0.7rem;color:var(--text-muted);">下探 ${fmtPrice(sig.p10_price_7d, s.currency)}</div></td>
