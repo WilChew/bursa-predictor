@@ -265,7 +265,7 @@ def get_stock_news_sentiment(
     if matched:
         stock_scores = [m["score"] for m in matched]
         stock_sent = float(np.mean(stock_scores))
-        combined = 0.65 * stock_sent + 0.35 * macro_score
+        combined = 0.80 * stock_sent + 0.20 * macro_score
     else:
         combined = macro_score
 
@@ -609,7 +609,7 @@ def run_forecast_model(
     elif s0 < ma5_val < ma20_val:
         ma_boost = -0.003
 
-    news_daily_drift = float(np.clip(news_sentiment, -1.0, 1.0)) * 0.004
+    news_daily_drift = float(np.clip(news_sentiment, -1.0, 1.0)) * 0.008
     base_daily_drift = (0.60 * ridge_daily_drift + 0.40 * hist_daily_drift) + ma_boost + news_daily_drift
     sandbox_daily_drift = (trend_adj_pct / 100.0) / 252.0
 
@@ -679,10 +679,25 @@ def run_forecast_model(
             "p90_price": round(p90, 4),
         }
 
-    # Focus peak detection strictly within the 7-day trading window (1..7 days)
+    # Determine optimal swing exit day within 2..7 days (when P65 reaches target or RSI-adjusted momentum peaks)
     win_7 = min(7, horizon_days)
     p50_7d = p50_arr[:win_7]
-    peak_idx = int(np.argmax(p50_7d))
+    p65_7d = np.percentile(paths[:, :win_7], 65, axis=0)
+    raw_peak_idx = int(np.argmax(p50_7d))
+    target_7d_ref = max(s0 * 1.02, float(p65_7d[win_7 - 1]) * 0.985)
+
+    # First day in 2..7 where P65 hits target, capped by RSI overboughtness (hotter RSI -> earlier exit)
+    hit_indices = [i for i in range(1, win_7) if float(p65_7d[i]) >= target_7d_ref]
+    if hit_indices:
+        peak_idx = hit_indices[0]
+    else:
+        peak_idx = raw_peak_idx
+
+    if rsi_now >= 68 and peak_idx >= 3:
+        peak_idx = min(peak_idx, 3)
+    elif rsi_now >= 60 and peak_idx >= 5:
+        peak_idx = min(peak_idx, 4)
+
     peak_day = peak_idx + 1
     peak_date = future_dates[peak_idx]
     peak_price = round(float(p50_7d[peak_idx]), 4)
@@ -755,13 +770,19 @@ def compute_potential_score(stock_data: dict[str, Any], forecast: dict[str, Any]
     }
 
 
-def compute_trade_signals(raw: dict[str, Any], forecast: dict[str, Any], score: dict[str, Any]) -> dict[str, Any]:
+def compute_trade_signals(
+    raw: dict[str, Any],
+    forecast: dict[str, Any],
+    score: dict[str, Any],
+    news_info: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Compute pre-market bullish sell-timing targets and bearish risk signals."""
     price = float(raw["price"])
     rsi_14 = float(raw["rsi_14"])
     ma20 = raw["_ma20"]
     ma5 = raw["_ma5"]
     daily_vol = float(forecast["daily_volatility_pct"]) / 100.0
+    news_score = float((news_info or {}).get("score", 0.0))
 
     h1 = forecast["horizons"]["1"]
     h7 = forecast["horizons"]["7"]
@@ -777,22 +798,25 @@ def compute_trade_signals(raw: dict[str, Any], forecast: dict[str, Any], score: 
     peak_date = str(forecast.get("peak_date", ""))
     peak_price = float(forecast.get("peak_price", price))
 
-    min_target = price * 1.015
+    min_target = price * 1.02
     target_sell_price = round(max(min_target, peak_price, float(h7.get("p75_price", h7["p90_price"]))), 3)
     target_gain_pct = round((target_sell_price - price) / price * 100.0, 2)
 
-    stop_pct = min(0.05, max(0.018, daily_vol * 1.8))
+    # Wider noise-resistant stop-loss (3.5% - 6.5%) to avoid premature shakeouts
+    stop_pct = min(0.065, max(0.035, daily_vol * 2.5))
     stop_loss_price = round(price * (1.0 - stop_pct), 3)
 
     if predicted_up_days >= 2:
         sell_timing = (
-            f"7天内波段：预计上涨约 {predicted_up_days} 个交易日（至 {peak_date} 附近），"
+            f"建议持有约 {predicted_up_days} 个交易日（至 {peak_date} 附近），"
             f"目标 {target_sell_price:.3f} (+{target_gain_pct}%) 自动止盈"
         )
     else:
         sell_timing = f"短线波动：建议观察是否站稳 {price:.3f}，跌破 {stop_loss_price:.3f} 止损"
 
     reasons: list[str] = []
+    if news_score < -0.1:
+        reasons.append(f"新闻情绪偏空({round(news_score*100,1)})")
     if ma20 and price < ma20:
         reasons.append("股价位于 MA20 下方")
     if ma5 and ma20 and ma5 < ma20:
@@ -806,11 +830,11 @@ def compute_trade_signals(raw: dict[str, Any], forecast: dict[str, Any], score: 
     bearish_reason = " · ".join(reasons[:2]) if reasons else "短期下行概率占优，建议回避或逢高减仓"
 
     bullish_rank_score = round(
-        prob_up_7d * 0.45 + prob_up_14d * 0.25 + float(score["total"]) * 0.30,
+        prob_up_7d * 0.42 + prob_up_14d * 0.23 + float(score["total"]) * 0.25 + news_score * 18.0,
         2,
     )
     bearish_rank_score = round(
-        prob_down_7d * 0.45 + prob_down_1d * 0.35 + (100.0 - float(score["total"])) * 0.20,
+        prob_down_7d * 0.42 + prob_down_1d * 0.33 + (100.0 - float(score["total"])) * 0.20 - news_score * 18.0,
         2,
     )
 
@@ -842,7 +866,7 @@ def _build_summary_item(
     news_info: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     h30 = forecast["horizons"]["30"]
-    signals = compute_trade_signals(raw, forecast, score)
+    signals = compute_trade_signals(raw, forecast, score, news_info)
     return {
         "symbol": raw["symbol"],
         "name": raw["name"],
@@ -1175,7 +1199,10 @@ def _record_picks_for_today(picks: list[dict[str, Any]]) -> int:
 
 
 def _auto_record_daily_if_empty(top_bullish: list[dict[str, Any]]) -> None:
-    today_str = datetime.now(MYT).strftime("%Y-%m-%d")
+    now_myt = datetime.now(MYT)
+    if now_myt.weekday() >= 5:
+        return  # Never auto-buy on weekends when Bursa Malaysia is closed
+    today_str = now_myt.strftime("%Y-%m-%d")
     with _journal_lock:
         records = _load_journal_unlocked()
         has_today = any(r.get("buy_date") == today_str for r in records)
@@ -1184,11 +1211,12 @@ def _auto_record_daily_if_empty(top_bullish: list[dict[str, Any]]) -> None:
 
 
 def _auto_evaluate_and_sell(bearish_symbols: set[str] | None = None) -> int:
-    """Automatically sell HOLDING positions when take-profit, stop-loss, or predicted horizon triggers."""
+    """Automatically sell HOLDING positions with profit-protecting trailing take-profit & stop-loss."""
     today_dt = datetime.now(MYT).date()
     today_str = today_dt.strftime("%Y-%m-%d")
     bearish_set = bearish_symbols or set()
     closed_now = 0
+    updated_max = False
 
     with _journal_lock:
         records = _load_journal_unlocked()
@@ -1200,9 +1228,16 @@ def _auto_evaluate_and_sell(bearish_symbols: set[str] | None = None) -> int:
             if live_price is None:
                 continue
 
+            buy_p = float(r.get("buy_price", live_price))
+            prev_max = float(r.get("max_price") or buy_p)
+            if live_price > prev_max:
+                r["max_price"] = round(float(live_price), 4)
+                prev_max = live_price
+                updated_max = True
+
             target_p = r.get("target_sell_price")
             stop_p = r.get("stop_loss_price")
-            pred_days = int(r.get("predicted_up_days") or 30)
+            pred_days = int(r.get("predicted_up_days") or 7)
             try:
                 buy_dt = datetime.strptime(r["buy_date"], "%Y-%m-%d").date()
                 held_days = max(0, (today_dt - buy_dt).days)
@@ -1216,11 +1251,13 @@ def _auto_evaluate_and_sell(bearish_symbols: set[str] | None = None) -> int:
             reason = None
             if target_p is not None and live_price >= float(target_p):
                 reason = "达到目标止盈"
+            elif prev_max >= buy_p * 1.02 and live_price <= buy_p * 1.008:
+                reason = "移动止盈保护"
+            elif live_price > buy_p and held_days >= pred_days:
+                reason = "预测周期到期止盈"
             elif stop_p is not None and live_price <= float(stop_p):
                 reason = "触发止损平仓"
-            elif held_days >= pred_days:
-                reason = "预测上涨周期到期"
-            elif sym in bearish_set:
+            elif sym in bearish_set and live_price < buy_p * 0.99:
                 reason = "转入看跌预警卖出"
 
             if reason:
@@ -1230,7 +1267,7 @@ def _auto_evaluate_and_sell(bearish_symbols: set[str] | None = None) -> int:
                 r["close_reason"] = reason
                 closed_now += 1
 
-        if closed_now > 0:
+        if closed_now > 0 or updated_max:
             _save_journal_unlocked(records)
 
     return closed_now

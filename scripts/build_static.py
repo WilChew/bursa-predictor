@@ -96,16 +96,73 @@ def main() -> None:
     liquid_indiv = [
         s
         for s in all_results
-        if not s["symbol"].startswith("^") and s["price"] >= 0.05 and s.get("avg_vol_20", 0) >= 50000
+        if not s["symbol"].startswith("^") and s["price"] >= 0.25 and s.get("avg_vol_20", 0) >= 80000
+    ]
+    if len(liquid_indiv) < 30:
+        liquid_indiv = [
+            s for s in all_results if not s["symbol"].startswith("^") and s["price"] >= 0.10
+        ]
+
+    # Pre-select top 35 bullish & top 20 bearish candidates, then fetch company-specific news & re-score
+    pre_bull = sorted(
+        [s for s in liquid_indiv if 2 <= s["signals"]["predicted_up_days"] <= 7],
+        key=lambda x: x["signals"]["bullish_rank_score"],
+        reverse=True,
+    )[:35]
+    pre_bear = sorted(
+        liquid_indiv,
+        key=lambda x: x["signals"]["bearish_rank_score"],
+        reverse=True,
+    )[:20]
+    candidate_syms = list({s["symbol"] for s in (pre_bull + pre_bear)})
+    logger.info("Fetching company-specific news for %d top candidates...", len(candidate_syms))
+
+    def _rescore_with_specific_news(sym: str) -> dict[str, Any]:
+        raw = backend._fetch_raw_stock(sym, force_refresh=False)
+        news_info = backend.get_stock_news_sentiment(sym, raw["name"], raw["sector"], fetch_specific=True)
+        forecast = backend.run_forecast_model(
+            raw["_close_series"],
+            sym,
+            news_sentiment=float(news_info["score"]),
+        )
+        score = backend.compute_potential_score(raw, forecast)
+        return backend._build_summary_item(raw, forecast, score, news_info)
+
+    with ThreadPoolExecutor(max_workers=10) as executor:
+        futs = {executor.submit(_rescore_with_specific_news, sym): sym for sym in candidate_syms}
+        for fut in as_completed(futs):
+            try:
+                updated = fut.result()
+                results_map[updated["symbol"]] = updated
+            except Exception:
+                pass
+
+    all_results = sorted(results_map.values(), key=lambda x: x["potential_score"], reverse=True)
+    with backend._scan_lock:
+        backend._scan_state["results"] = results_map
+
+    liquid_indiv = [
+        s
+        for s in all_results
+        if not s["symbol"].startswith("^") and s["price"] >= 0.25 and s.get("avg_vol_20", 0) >= 80000
     ]
     if len(liquid_indiv) < 20:
-        liquid_indiv = [s for s in all_results if not s["symbol"].startswith("^")]
+        liquid_indiv = [s for s in all_results if not s["symbol"].startswith("^") and s["price"] >= 0.10]
 
     bullish_candidates = [
         s
         for s in liquid_indiv
-        if 2 <= s["signals"]["predicted_up_days"] <= 7 and s["signals"]["expected_return_7d"] > 0
+        if 2 <= s["signals"]["predicted_up_days"] <= 7
+        and s["signals"]["expected_return_7d"] > 0
+        and s["rsi_14"] <= 72
+        and (s.get("news_sentiment") or {}).get("score", 0.0) >= -0.05
     ]
+    if len(bullish_candidates) < 10:
+        bullish_candidates = [
+            s
+            for s in liquid_indiv
+            if 2 <= s["signals"]["predicted_up_days"] <= 7 and s["signals"]["expected_return_7d"] > 0
+        ]
     if len(bullish_candidates) < 10:
         bullish_candidates = [s for s in liquid_indiv if 2 <= s["signals"]["predicted_up_days"] <= 7]
 
