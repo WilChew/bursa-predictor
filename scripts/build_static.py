@@ -111,20 +111,27 @@ def main() -> None:
             s for s in all_results if not s["symbol"].startswith("^") and s["price"] >= 0.10
         ]
 
-    # Load user's persistent custom watchlist if present (supports strings or {symbol, buy_price, buy_date, shares})
+    # Load persistent custom watchlists (custom_watchlist.json + per-user custom_lists/*.json)
     custom_watchlist_path = os.path.join(ROOT_DIR, "custom_watchlist.json")
+    custom_lists_dir = os.path.join(ROOT_DIR, "custom_lists")
     custom_syms: list[str] = []
     custom_entries: list[dict[str, Any]] = []
-    if os.path.exists(custom_watchlist_path):
+
+    def _collect_custom_file(fpath: str, record_entries: bool) -> None:
+        if not os.path.exists(fpath):
+            return
         try:
-            with open(custom_watchlist_path, "r", encoding="utf-8") as cw_file:
+            with open(fpath, "r", encoding="utf-8") as cw_file:
                 loaded_cw = json.load(cw_file)
-            if isinstance(loaded_cw, list):
-                for item in loaded_cw:
-                    if isinstance(item, dict):
-                        sym_norm = backend.normalize_symbol(str(item.get("symbol", "")))
-                        if sym_norm and sym_norm in results_map:
+            if not isinstance(loaded_cw, list):
+                return
+            for item in loaded_cw:
+                if isinstance(item, dict):
+                    sym_norm = backend.normalize_symbol(str(item.get("symbol", "")))
+                    if sym_norm and sym_norm in results_map:
+                        if sym_norm not in custom_syms:
                             custom_syms.append(sym_norm)
+                        if record_entries:
                             custom_entries.append({
                                 "symbol": sym_norm,
                                 "buy_price": float(item["buy_price"]) if item.get("buy_price") not in (None, "") else float(results_map[sym_norm]["price"]),
@@ -132,10 +139,12 @@ def main() -> None:
                                 "shares": max(1, int(float(item.get("shares") or 100))),
                                 "updated_at": str(item.get("updated_at") or ""),
                             })
-                    elif str(item).strip():
-                        sym_norm = backend.normalize_symbol(str(item))
-                        if sym_norm in results_map:
+                elif str(item).strip():
+                    sym_norm = backend.normalize_symbol(str(item))
+                    if sym_norm in results_map:
+                        if sym_norm not in custom_syms:
                             custom_syms.append(sym_norm)
+                        if record_entries:
                             custom_entries.append({
                                 "symbol": sym_norm,
                                 "buy_price": float(results_map[sym_norm]["price"]),
@@ -144,7 +153,13 @@ def main() -> None:
                                 "updated_at": "",
                             })
         except Exception as exc:
-            logger.warning("Failed to load custom_watchlist.json: %s", exc)
+            logger.warning("Failed to load %s: %s", fpath, exc)
+
+    _collect_custom_file(custom_watchlist_path, record_entries=True)
+    if os.path.isdir(custom_lists_dir):
+        for fname in sorted(os.listdir(custom_lists_dir)):
+            if fname.endswith(".json"):
+                _collect_custom_file(os.path.join(custom_lists_dir, fname), record_entries=False)
 
     # Pre-select top 35 bullish, top 20 bearish, top 25 most liquid blue-chips, plus user's custom watchlist
     pre_bull = sorted(

@@ -712,8 +712,18 @@
           </div>
         </div>
 
+        <div style="padding:10px 14px;background:var(--bg-input);border-bottom:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <span style="font-size:0.78rem;font-weight:600;color:var(--text-main);">🔑 专属列表密码：</span>
+            <input type="password" id="customListPwInput" class="input-field" style="width:230px;max-width:100%;" placeholder="输入任意密码 (新建或打开个人列表)..." />
+            <button type="button" class="btn-primary" id="openCustomListPwBtn" style="padding:6px 12px;font-size:0.76rem;">打开 / 创建我的列表</button>
+            <button type="button" class="btn-ghost" id="resetCustomListPwBtn" style="padding:6px 10px;font-size:0.74rem;display:none;">切换默认</button>
+          </div>
+          <span class="mono" id="customListOwnerBadge" style="font-size:0.74rem;color:var(--text-muted);">当前: 默认列表</span>
+        </div>
+
         <div id="customSyncBar" style="display:none;padding:10px 14px;background:var(--bg-input);border-bottom:1px solid var(--border);gap:8px;flex-wrap:wrap;align-items:center;">
-          <span style="font-size:0.76rem;color:var(--text-muted);">可选：填写 GitHub PAT（仅存本地浏览器），可将自选列表与买价/日期/股数同步到仓库 custom_watchlist.json：</span>
+          <span style="font-size:0.76rem;color:var(--text-muted);">管理员同步密钥（已在 GitHub Secrets 配置 GH_SYNC_PAT 后所有用户无需填写）：</span>
           <input type="password" id="customGhTokenInput" class="input-field" style="width:220px;" placeholder="github_pat_..." />
           <button type="button" class="btn-primary" id="saveCustomGhTokenBtn" style="padding:6px 10px;font-size:0.76rem;">保存并同步</button>
           <span id="customSyncStatus" style="font-size:0.74rem;color:var(--text-muted);"></span>
@@ -1473,10 +1483,48 @@
     });
 
     // --- User Custom Simulation (Daily Pre-Market AI Up/Down Judgment) ---
+    const CUSTOM_ACTIVE_HASH_KEY = "bursa_custom_active_hash_v1";
     const CUSTOM_WL_KEY = "bursa_custom_watchlist_v1";
     const CUSTOM_DEL_KEY = "bursa_custom_deleted_v1";
     const CUSTOM_SIM_KEY = "bursa_custom_sim_v1";
     const CUSTOM_GH_KEY = "bursa_custom_gh_pat_v1";
+
+    function getActiveUserHash() {
+      return localStorage.getItem(CUSTOM_ACTIVE_HASH_KEY) || "";
+    }
+
+    function getScopedWlKey() {
+      const h = getActiveUserHash();
+      return h ? `bursa_custom_wl_${h}` : CUSTOM_WL_KEY;
+    }
+
+    function getScopedDelKey() {
+      const h = getActiveUserHash();
+      return h ? `bursa_custom_del_${h}` : CUSTOM_DEL_KEY;
+    }
+
+    function getScopedRepoPath() {
+      const h = getActiveUserHash();
+      return h ? `custom_lists/${h}.json` : "custom_watchlist.json";
+    }
+
+    async function hashUserListPassword(pw) {
+      const data = new TextEncoder().encode("bursa-custom-list:" + pw);
+      const buf = await crypto.subtle.digest("SHA-256", data);
+      const hex = Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+      return "u_" + hex.slice(0, 16);
+    }
+
+    function updateListOwnerBadge() {
+      const h = getActiveUserHash();
+      const badge = document.getElementById("customListOwnerBadge");
+      const resetBtn = document.getElementById("resetCustomListPwBtn");
+      if (badge) {
+        badge.textContent = h ? `当前专属列表: #${h.slice(2, 8)}` : "当前: 默认列表";
+        badge.style.color = h ? "var(--accent)" : "var(--text-muted)";
+      }
+      if (resetBtn) resetBtn.style.display = h ? "inline-flex" : "none";
+    }
 
     function todayDateStr() {
       const bDate = (state.bundle && state.bundle.generated_at_myt) ? String(state.bundle.generated_at_myt).slice(0, 10) : "";
@@ -1510,7 +1558,7 @@
 
     function getDeletedCustomMap() {
       try {
-        const parsed = JSON.parse(localStorage.getItem(CUSTOM_DEL_KEY) || "{}");
+        const parsed = JSON.parse(localStorage.getItem(getScopedDelKey()) || "{}");
         return parsed && typeof parsed === "object" ? parsed : {};
       } catch (_) {
         return {};
@@ -1521,10 +1569,13 @@
       const stockMap = new Map(((state.bundle && state.bundle.stocks) || []).map((s) => [s.symbol, s]));
       let localRaw = [];
       try {
-        const parsed = JSON.parse(localStorage.getItem(CUSTOM_WL_KEY) || "[]");
+        const parsed = JSON.parse(localStorage.getItem(getScopedWlKey()) || "[]");
         if (Array.isArray(parsed)) localRaw = parsed;
       } catch (_) {}
-      const remoteRaw = (state.bundle && Array.isArray(state.bundle.custom_watchlist)) ? state.bundle.custom_watchlist : [];
+      const h = getActiveUserHash();
+      const remoteRaw = h
+        ? (Array.isArray(state.remoteUserWatchlist) ? state.remoteUserWatchlist : [])
+        : ((state.bundle && Array.isArray(state.bundle.custom_watchlist)) ? state.bundle.custom_watchlist : []);
       const deletedMap = getDeletedCustomMap();
       const merged = new Map();
 
@@ -1554,7 +1605,7 @@
         if (norm) bySym.set(norm.symbol, norm);
       });
       const clean = Array.from(bySym.values());
-      localStorage.setItem(CUSTOM_WL_KEY, JSON.stringify(clean));
+      localStorage.setItem(getScopedWlKey(), JSON.stringify(clean));
       syncCustomWatchlistToGitHub(clean);
       return clean;
     }
@@ -1647,7 +1698,7 @@
       const wl = getCustomWatchlist();
       const delMap = getDeletedCustomMap();
       delete delMap[symbol];
-      localStorage.setItem(CUSTOM_DEL_KEY, JSON.stringify(delMap));
+      localStorage.setItem(getScopedDelKey(), JSON.stringify(delMap));
 
       const bp = Number(buyPrice);
       const sh = parseInt(shares, 10);
@@ -1671,7 +1722,7 @@
       const wl = getCustomWatchlist().filter((e) => e.symbol !== symbol);
       const delMap = getDeletedCustomMap();
       delMap[symbol] = new Date().toISOString();
-      localStorage.setItem(CUSTOM_DEL_KEY, JSON.stringify(delMap));
+      localStorage.setItem(getScopedDelKey(), JSON.stringify(delMap));
       saveCustomWatchlist(wl);
       syncCustomDailySim(state.bundle);
       renderCustomSim();
@@ -1809,25 +1860,35 @@
     }
 
     async function pullCustomWatchlistFromGitHub() {
+      updateListOwnerBadge();
       const token = getSyncToken();
       if (!token) {
         setSyncBtnStatus("☁️ 云端同步", "");
         return;
       }
       setSyncBtnStatus("☁️ GitHub 已连接", "var(--accent)");
+      const repoPath = getScopedRepoPath();
       try {
-        const apiUrl = "https://api.github.com/repos/WilChew/bursa-predictor/contents/custom_watchlist.json?ref=main";
+        const apiUrl = `https://api.github.com/repos/WilChew/bursa-predictor/contents/${repoPath}?ref=main`;
         const resp = await fetch(apiUrl, {
           cache: "no-store",
           headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
         });
+        if (resp.status === 404 && getActiveUserHash()) {
+          state.remoteUserWatchlist = [];
+          syncCustomDailySim(state.bundle);
+          renderCustomSim();
+          updateDetailCustomBtn(state.selectedSymbol);
+          return;
+        }
         if (!resp.ok) return;
         const meta = await resp.json();
         if (!meta.content) return;
         const rawText = decodeURIComponent(escape(atob(meta.content.replace(/\s+/g, ""))));
         const remoteList = JSON.parse(rawText);
         if (Array.isArray(remoteList) && state.bundle) {
-          state.bundle.custom_watchlist = remoteList;
+          if (getActiveUserHash()) state.remoteUserWatchlist = remoteList;
+          else state.bundle.custom_watchlist = remoteList;
           syncCustomDailySim(state.bundle);
           renderCustomSim();
           updateDetailCustomBtn(state.selectedSymbol);
@@ -1842,10 +1903,11 @@
         setSyncBtnStatus("☁️ 云端同步", "");
         return;
       }
+      const repoPath = getScopedRepoPath();
       try {
         if (statusEl) statusEl.textContent = "同步中...";
         setSyncBtnStatus("⏳ 写入 GitHub...", "var(--warn)");
-        const apiUrl = "https://api.github.com/repos/WilChew/bursa-predictor/contents/custom_watchlist.json";
+        const apiUrl = `https://api.github.com/repos/WilChew/bursa-predictor/contents/${repoPath}`;
         const getResp = await fetch(apiUrl, {
           cache: "no-store",
           headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
@@ -1860,7 +1922,7 @@
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            message: "Update custom_watchlist.json from dashboard",
+            message: `Update ${repoPath} from dashboard`,
             content: contentB64,
             sha: meta.sha || undefined,
           }),
@@ -1877,6 +1939,31 @@
         setSyncBtnStatus("⚠️ 网络同步失败", "var(--down)");
       }
     }
+
+    document.getElementById("openCustomListPwBtn").addEventListener("click", async () => {
+      const pwInput = document.getElementById("customListPwInput");
+      const pw = (pwInput.value || "").trim();
+      if (!pw) return;
+      const hash = await hashUserListPassword(pw);
+      localStorage.setItem(CUSTOM_ACTIVE_HASH_KEY, hash);
+      state.remoteUserWatchlist = [];
+      pwInput.value = "";
+      updateListOwnerBadge();
+      await pullCustomWatchlistFromGitHub();
+      syncCustomDailySim(state.bundle);
+      renderCustomSim();
+      updateDetailCustomBtn(state.selectedSymbol);
+    });
+
+    document.getElementById("resetCustomListPwBtn").addEventListener("click", async () => {
+      localStorage.removeItem(CUSTOM_ACTIVE_HASH_KEY);
+      state.remoteUserWatchlist = null;
+      updateListOwnerBadge();
+      await pullCustomWatchlistFromGitHub();
+      syncCustomDailySim(state.bundle);
+      renderCustomSim();
+      updateDetailCustomBtn(state.selectedSymbol);
+    });
 
     document.getElementById("customStockInput").addEventListener("change", (e) => {
       const sym = resolveCustomSymbol(e.target.value);
