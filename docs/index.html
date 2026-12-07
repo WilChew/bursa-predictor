@@ -581,7 +581,7 @@
             <thead>
               <tr>
                 <th>#</th>
-                <th>代码 / AI研判</th>
+                <th>代码 / 名称</th>
                 <th>现价</th>
                 <th>预计周期</th>
                 <th>目标 / 止损</th>
@@ -931,11 +931,6 @@
       bullBody.innerHTML = "";
       topBullish.forEach((s, idx) => {
         const sig = s.signals || {};
-        const ns = s.news_sentiment || {};
-        const ns100 = ns.score_100 ?? 0;
-        const nsCls = ns100 > 8 ? "chg-up" : ns100 < -8 ? "chg-down" : "chg-flat";
-        const nsBadge = `<span class="chg-badge ${nsCls}" style="font-size:0.68rem;">${ns.ai_powered ? "🤖" : "📰"} ${ns.label || "中性"} ${ns100 > 0 ? "+" : ""}${ns100}</span>`;
-        const aiNote = ns.ai_reason ? `<div style="font-size:0.7rem;color:var(--accent);margin-top:2px;">🤖 ${ns.ai_reason}</div>` : "";
         const tr = document.createElement("tr");
         tr.className = "signal-row";
         tr.addEventListener("click", () => {
@@ -945,7 +940,7 @@
         const peakShort = (sig.peak_date || "--").replace(/^\d{4}-/, "");
         tr.innerHTML = `
           <td class="mono" data-label="买入排名 #" style="font-weight:700;color:${idx < 3 ? "var(--warn)" : "var(--text-muted)"};">${idx + 1}</td>
-          <td><div class="mono" style="font-weight:700;">${s.symbol} ${nsBadge}</div><div class="stock-sub" style="font-size:0.72rem;color:var(--text-muted);">${s.name}</div>${aiNote}</td>
+          <td><div class="mono" style="font-weight:700;">${s.symbol}</div><div class="stock-sub" style="font-size:0.72rem;color:var(--text-muted);">${s.name}</div></td>
           <td class="mono" style="font-weight:700;">${fmtPrice(s.price, s.currency)}</td>
           <td><span class="chg-badge chg-up">预计涨 ${sig.predicted_up_days ?? "--"} 天</span><div class="mono" style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">概率 ${sig.prob_up_7d ?? "--"}% · 至 ${peakShort}</div></td>
           <td class="mono"><div style="color:var(--up);font-weight:700;">${fmtPrice(sig.target_sell_price, s.currency)} (+${sig.target_gain_pct ?? 0}%)</div><div style="font-size:0.7rem;color:var(--text-muted);">止损 ${fmtPrice(sig.stop_loss_price, s.currency)}</div></td>
@@ -957,10 +952,6 @@
       bearBody.innerHTML = "";
       topBearish.forEach((s, idx) => {
         const sig = s.signals || {};
-        const ns = s.news_sentiment || {};
-        const ns100 = ns.score_100 ?? 0;
-        const nsCls = ns100 > 8 ? "chg-up" : ns100 < -8 ? "chg-down" : "chg-flat";
-        const nsBadge = `<span class="chg-badge ${nsCls}" style="font-size:0.68rem;">${ns.ai_powered ? "🤖" : "📰"} ${ns.label || "中性"} ${ns100 > 0 ? "+" : ""}${ns100}</span>`;
         const tr = document.createElement("tr");
         tr.className = "signal-row";
         tr.addEventListener("click", () => {
@@ -970,7 +961,7 @@
         const exp7 = sig.expected_return_7d ?? 0;
         tr.innerHTML = `
           <td class="mono" data-label="预警排名 #" style="font-weight:700;color:${idx < 3 ? "var(--down)" : "var(--text-muted)"};">${idx + 1}</td>
-          <td><div class="mono" style="font-weight:700;">${s.symbol} ${nsBadge}</div><div class="stock-sub" style="font-size:0.72rem;color:var(--text-muted);">${s.name}</div></td>
+          <td><div class="mono" style="font-weight:700;">${s.symbol}</div><div class="stock-sub" style="font-size:0.72rem;color:var(--text-muted);">${s.name}</div></td>
           <td class="mono" style="font-weight:700;">${fmtPrice(s.price, s.currency)}</td>
           <td><span class="chg-badge chg-down">${sig.prob_down_7d ?? "--"}%</span><div class="mono" style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">今日 ${sig.prob_down_1d ?? "--"}%</div></td>
           <td class="mono"><div style="color:var(--down);font-weight:700;">${exp7 > 0 ? "+" : ""}${exp7}%</div><div style="font-size:0.7rem;color:var(--text-muted);">下探 ${fmtPrice(sig.p10_price_7d, s.currency)}</div></td>
@@ -1250,10 +1241,7 @@
       const list = document.getElementById("newsHeadlinesList");
       if (!news) return;
       const s100 = news.score_100 ?? 0;
-      const drift = forecast.news_daily_drift_pct ?? 0;
-      const aiTag = news.ai_powered ? `🤖 Gemini AI · ` : "";
-      const aiReason = news.ai_reason ? ` · ${news.ai_reason}` : "";
-      badge.textContent = `${aiTag}综合新闻情绪: ${news.label || "中性"} (${s100 > 0 ? "+" : ""}${s100})${aiReason} · 日漂移修正: ${drift > 0 ? "+" : ""}${drift}%`;
+      badge.textContent = `综合新闻影响: ${news.label || "中性"} (${s100 > 0 ? "+" : ""}${s100}) · 已计入涨跌概率`;
       badge.style.color = s100 > 8 ? "var(--up)" : s100 < -8 ? "var(--down)" : "var(--text-muted)";
 
       list.innerHTML = "";

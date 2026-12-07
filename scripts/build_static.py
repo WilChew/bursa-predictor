@@ -144,7 +144,23 @@ def main() -> None:
     def _fetch_cand_news(sym: str) -> tuple[str, dict[str, Any]]:
         raw = backend._fetch_raw_stock(sym, force_refresh=False)
         n_info = backend.get_stock_news_sentiment(sym, raw["name"], raw["sector"], fetch_specific=True)
-        return sym, {"name": raw["name"], "news_info": n_info, "headlines": n_info.get("headlines", [])}
+        existing = results_map.get(sym, {})
+        ex_sig = existing.get("signals", {})
+        quant_ctx = {
+            "price": existing.get("price", raw.get("price")),
+            "ret_5d": round(float(raw.get("ret_5d", 0.0)), 2),
+            "ret_20d": round(float(raw.get("ret_20d", 0.0)), 2),
+            "rsi_14": existing.get("rsi_14", 50.0),
+            "prob_up_7d": ex_sig.get("prob_up_7d", 50.0),
+            "bt_win_rate": ex_sig.get("bt_win_rate", 50.0),
+            "predicted_up_days": ex_sig.get("predicted_up_days", 4),
+        }
+        return sym, {
+            "name": raw["name"],
+            "news_info": n_info,
+            "headlines": n_info.get("headlines", []),
+            "quant": quant_ctx,
+        }
 
     with ThreadPoolExecutor(max_workers=10) as executor:
         for fut in as_completed({executor.submit(_fetch_cand_news, sym): sym for sym in candidate_syms}):
@@ -178,7 +194,24 @@ def main() -> None:
                 news_sentiment=float(news_info["score"]),
             )
             score = backend.compute_potential_score(raw, forecast)
-            results_map[sym] = backend._build_summary_item(raw, forecast, score, news_info, klse_ret_20d=klse_ret_20d)
+            item = backend._build_summary_item(raw, forecast, score, news_info, klse_ret_20d=klse_ret_20d)
+            if sym in ai_scores:
+                ai = ai_scores[sym]
+                adj = float(ai.get("prob_adj", 0.0))
+                ai_act = str(ai.get("action", "HOLD"))
+                new_p7 = round(max(5.0, min(95.0, float(item["signals"]["prob_up_7d"]) + adj)), 1)
+                item["signals"]["prob_up_7d"] = new_p7
+                item["signals"]["prob_down_7d"] = round(100.0 - new_p7, 1)
+                item["signals"]["ai_action"] = ai_act
+                act_bull_delta = 15.0 if ai_act == "BUY" else (-25.0 if ai_act == "SELL" else 0.0)
+                act_bear_delta = 18.0 if ai_act == "SELL" else (-15.0 if ai_act == "BUY" else 0.0)
+                item["signals"]["bullish_rank_score"] = round(
+                    float(item["signals"]["bullish_rank_score"]) + adj * 0.5 + act_bull_delta, 2
+                )
+                item["signals"]["bearish_rank_score"] = round(
+                    float(item["signals"]["bearish_rank_score"]) - adj * 0.5 + act_bear_delta, 2
+                )
+            results_map[sym] = item
         except Exception:
             pass
 
@@ -204,6 +237,7 @@ def main() -> None:
         and s["signals"].get("bias_ma20", 0.0) <= 15.0
         and not (s["volume_ratio"] > 2.0 and s["signals"].get("upper_wick_ratio", 0.0) > 0.60)
         and s["signals"].get("bt_win_rate", 50.0) >= min_bt_win
+        and s["signals"].get("ai_action", "HOLD") != "SELL"
         and (s.get("news_sentiment") or {}).get("score", 0.0) >= -0.05
     ]
     if len(bullish_candidates) < 10:
@@ -213,11 +247,23 @@ def main() -> None:
             if 2 <= s["signals"]["predicted_up_days"] <= 7
             and s["signals"]["expected_return_7d"] > 0
             and s["signals"].get("bias_ma20", 0.0) <= 18.0
+            and s["signals"].get("ai_action", "HOLD") != "SELL"
+            and (s.get("news_sentiment") or {}).get("score", 0.0) >= -0.05
         ]
     if len(bullish_candidates) < 10:
-        bullish_candidates = [s for s in liquid_indiv if 2 <= s["signals"]["predicted_up_days"] <= 7]
+        bullish_candidates = [
+            s
+            for s in liquid_indiv
+            if 2 <= s["signals"]["predicted_up_days"] <= 7
+            and s["signals"].get("ai_action", "HOLD") != "SELL"
+        ]
 
-    ranked_bull = sorted(bullish_candidates, key=lambda x: x["signals"]["bullish_rank_score"], reverse=True)
+    # Prioritize stocks explicitly judged BUY by AI, then sort by bullish_rank_score
+    ranked_bull = sorted(
+        bullish_candidates,
+        key=lambda x: (1 if x["signals"].get("ai_action") == "BUY" else 0, x["signals"]["bullish_rank_score"]),
+        reverse=True,
+    )
 
     # Sector diversification: max 2 stocks per sector in Top 10 Buyable
     top_bullish: list[dict[str, Any]] = []

@@ -317,7 +317,7 @@ def get_stock_news_sentiment(
 def batch_analyze_news_with_gemini(
     candidates_news: dict[str, dict[str, Any]],
 ) -> dict[str, dict[str, Any]]:
-    """Use Gemini 2.5 Flash to batch-score candidate stock headlines in a single API call."""
+    """Use Gemini AI to judge BUY/HOLD/SELL and adjust 7-day up probability using news + quant metrics."""
     api_key = os.environ.get("GEMINI_API_KEY", "") or GEMINI_API_KEY
     if not api_key or not candidates_news:
         return {}
@@ -325,19 +325,29 @@ def batch_analyze_news_with_gemini(
     lines: list[str] = []
     for sym, info in candidates_news.items():
         titles = [h["title"] for h in (info.get("headlines") or [])[:4]]
-        if titles:
-            lines.append(f"- {sym} ({info.get('name', sym)}): " + " | ".join(titles))
+        q = info.get("quant") or {}
+        q_str = (
+            f"price={q.get('price', '--')}, ret5d={q.get('ret_5d', '--')}%, "
+            f"ret20d={q.get('ret_20d', '--')}%, rsi14={q.get('rsi_14', '--')}, "
+            f"quant_prob_up_7d={q.get('prob_up_7d', '--')}%, bt_win={q.get('bt_win_rate', '--')}%, "
+            f"pred_days={q.get('predicted_up_days', '--')}d"
+        )
+        news_str = " | ".join(titles) if titles else "No recent company headlines"
+        lines.append(f"- {sym} ({info.get('name', sym)}) [{q_str}] News: {news_str}")
     if not lines:
         return {}
 
     prompt = (
-        "You are a Bursa Malaysia equity quant analyst. Evaluate the short-term (2-7 trading days) "
-        "price impact of each stock's recent news headlines.\n"
+        "You are an autonomous Bursa Malaysia AI portfolio manager. For each stock below, combine its "
+        "quantitative technical metrics AND recent news headlines to decide whether to BUY, HOLD, or SELL "
+        "for a 2-7 trading day swing horizon.\n"
         "Return ONLY valid JSON mapping each symbol to an object with:\n"
-        '  "score": integer from -100 (strong bearish catalyst: profit plunge, lawsuit, downgrade, loss) '
-        "to +100 (strong bullish catalyst: contract win, profit surge, special dividend, upgrade), 0 if neutral/noise;\n"
-        '  "reason": concise Chinese summary <= 16 chars (e.g. "净利大增获新合约" or "业绩下滑承压" or "新闻中性无重大催化").\n\n'
-        "Stocks & Headlines:\n" + "\n".join(lines)
+        '  "action": "BUY" (strong upside setup + no negative catalyst), "SELL" (bearish setup or negative catalyst), or "HOLD" (mixed/unclear);\n'
+        '  "prob_adj": integer from -15 to +15 representing percentage-point adjustment to quant_prob_up_7d '
+        "(positive if news + setup boost upside probability, negative if bearish/risky, 0 if neutral);\n"
+        '  "score": integer from -100 to +100 representing overall short-term news/catalyst conviction;\n'
+        '  "reason": concise Chinese summary <= 16 chars.\n\n'
+        "Candidates:\n" + "\n".join(lines)
     )
 
     payload = {
@@ -373,12 +383,18 @@ def batch_analyze_news_with_gemini(
                 for sym, val in parsed.items():
                     if isinstance(val, dict) and "score" in val:
                         s_val = float(max(-100.0, min(100.0, float(val["score"]))))
+                        adj_val = float(max(-15.0, min(15.0, float(val.get("prob_adj", 0.0)))))
+                        act = str(val.get("action", "HOLD")).strip().upper()
+                        if act not in ("BUY", "HOLD", "SELL"):
+                            act = "BUY" if s_val >= 15 else ("SELL" if s_val <= -15 else "HOLD")
                         out[sym] = {
+                            "action": act,
+                            "prob_adj": round(adj_val, 1),
                             "score": round(s_val / 100.0, 3),
                             "score_100": round(s_val, 1),
                             "reason": str(val.get("reason", ""))[:30],
                         }
-            logger.info("Gemini AI (%s) news scoring succeeded for %d stocks.", model_name, len(out))
+            logger.info("Gemini AI (%s) trade & probability judgment succeeded for %d stocks.", model_name, len(out))
             return out
         except Exception as exc:
             logger.warning("Gemini batch news analysis (%s) failed: %s", model_name, exc)
