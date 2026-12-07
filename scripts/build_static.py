@@ -53,9 +53,10 @@ def encrypt_bundle(plaintext_obj: dict[str, Any], password: str) -> dict[str, An
 
 def _update_ai_accuracy_ledger(
     results_map: dict[str, dict[str, Any]],
-    ai_scored_syms: set[str],
+    tracked_syms: set[str],
+    is_premarket: bool,
 ) -> dict[str, Any]:
-    """Lock pre-market AI today predictions and settle right/wrong counts after market close."""
+    """Lock pre-market AI predictions (Top 10 Bull/Bear + custom lists) and settle after 17:00 MYT close."""
     ledger_path = os.path.join(ROOT_DIR, "ai_accuracy_ledger.json")
     ledger: dict[str, Any] = {
         "global_stats": {"total": 0, "correct": 0, "wrong": 0, "pending": 0, "accuracy_pct": 0.0},
@@ -77,11 +78,11 @@ def _update_ai_accuracy_ledger(
     today_str = now_myt.strftime("%Y-%m-%d")
     is_after_close = (now_myt.weekday() < 5 and now_myt.hour >= 17) or (now_myt.weekday() >= 5)
 
-    # Record pre-market AI predictions for today (preserve first prediction of the day)
-    if now_myt.weekday() < 5 and ai_scored_syms:
+    # Record pre-market AI predictions ONLY before 09:00 MYT open (no intraday/post-close creation)
+    if is_premarket and tracked_syms:
         day_entry = daily.setdefault(today_str, {"settled": False, "correct": 0, "wrong": 0, "predictions": {}})
         preds = day_entry.setdefault("predictions", {})
-        for sym in ai_scored_syms:
+        for sym in tracked_syms:
             item = results_map.get(sym)
             if not item:
                 continue
@@ -91,6 +92,10 @@ def _update_ai_accuracy_ledger(
                     "ai_dir": str(sig.get("today_dir", "UP")),
                     "today_prob_up": float(sig.get("today_prob_up", 50.0)),
                     "today_exp_ret": float(sig.get("today_exp_ret", 0.0)),
+                    "ai_action": str(sig.get("ai_action", "HOLD")),
+                    "prob_up_7d": float(sig.get("prob_up_7d", 50.0)),
+                    "expected_return_7d": float(sig.get("expected_return_7d", 0.0)),
+                    "predicted_up_days": int(sig.get("predicted_up_days", 4)),
                     "actual_chg_pct": float(item.get("change_pct", 0.0)),
                     "status": "PENDING",
                 }
@@ -342,8 +347,34 @@ def main() -> None:
             except Exception:
                 pass
 
-    # Step 2: Single-batch Gemini AI news sentiment refinement (falls back gracefully if unavailable)
-    ai_scores = backend.batch_analyze_news_with_gemini(candidate_news_map)
+    # Step 2: AI ONLY runs pre-market (< 09:00 MYT); intraday/post-close hourly updates reuse locked morning predictions
+    now_myt = datetime.now(backend.MYT)
+    is_premarket = (now_myt.weekday() < 5 and now_myt.hour < 9)
+    ai_scores: dict[str, dict[str, Any]] = {}
+    if is_premarket:
+        ai_scores = backend.batch_analyze_news_with_gemini(candidate_news_map)
+    else:
+        logger.info("Non-premarket run (%s MYT): skipping Gemini AI call and reusing morning ledger if present.", now_myt.strftime("%H:%M"))
+        ledger_path = os.path.join(ROOT_DIR, "ai_accuracy_ledger.json")
+        if os.path.exists(ledger_path):
+            try:
+                with open(ledger_path, "r", encoding="utf-8") as lf:
+                    l_data = json.load(lf)
+                today_preds = (l_data.get("daily") or {}).get(now_myt.strftime("%Y-%m-%d"), {}).get("predictions") or {}
+                for sym, p_rec in today_preds.items():
+                    ai_scores[sym] = {
+                        "action": p_rec.get("ai_action", "HOLD"),
+                        "prob_up_7d": p_rec.get("prob_up_7d", 50.0),
+                        "expected_return_7d": p_rec.get("expected_return_7d", 0.0),
+                        "predicted_up_days": p_rec.get("predicted_up_days", 4),
+                        "today_dir": p_rec.get("ai_dir", "UP"),
+                        "today_prob_up": p_rec.get("today_prob_up", 50.0),
+                        "today_exp_ret": p_rec.get("today_exp_ret", 0.0),
+                        "score": 0.0,
+                        "reason": "",
+                    }
+            except Exception as exc:
+                logger.warning("Failed to load morning AI predictions: %s", exc)
 
     for sym, info_obj in candidate_news_map.items():
         try:
@@ -491,8 +522,9 @@ def main() -> None:
         journal_resp = backend.get_journal()
         journal_data = journal_resp.get_json()
 
-    # Update global & per-stock pre-market AI accuracy ledger (settles after 17:00 MYT close)
-    ai_accuracy_data = _update_ai_accuracy_ledger(results_map, set(ai_scores.keys()))
+    # Update global & per-stock pre-market AI accuracy ledger ONLY for Top 10 Bull/Bear + custom lists
+    tracked_syms = {s["symbol"] for s in top_bullish} | {s["symbol"] for s in top_bearish} | set(custom_syms)
+    ai_accuracy_data = _update_ai_accuracy_ledger(results_map, tracked_syms, is_premarket)
 
     # Build chart details for ^KLSE + Top 10 Bullish + Top 10 Bearish + Journal symbols + Top 120 scored stocks
     detail_symbols: list[str] = []
