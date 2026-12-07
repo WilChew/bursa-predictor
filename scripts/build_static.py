@@ -436,6 +436,7 @@ def main() -> None:
             "headlines": news_ctx["headlines"][:6],
         },
         "custom_watchlist": custom_entries,
+        "gh_sync_token": os.environ.get("GH_SYNC_PAT", "").strip(),
         "stocks": all_results,
         "top_bullish": top_bullish,
         "top_bearish": top_bearish,

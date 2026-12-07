@@ -30,6 +30,7 @@ jobs:
         env:
           DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GH_SYNC_PAT: ${{ secrets.GH_SYNC_PAT }}
         run: python scripts/build_static.py
 
       - name: Commit & push updated encrypted data and ledger

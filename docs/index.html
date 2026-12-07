@@ -1796,6 +1796,10 @@
       document.getElementById("customStatAcc").textContent = evaluated > 0 ? `${((correct / evaluated) * 100).toFixed(1)}% (${correct}/${evaluated})` : "--";
     }
 
+    function getSyncToken() {
+      return localStorage.getItem(CUSTOM_GH_KEY) || (state.bundle && state.bundle.gh_sync_token) || "";
+    }
+
     function setSyncBtnStatus(label, color) {
       const btn = document.getElementById("toggleCustomSyncBtn");
       if (!btn) return;
@@ -1805,7 +1809,7 @@
     }
 
     async function pullCustomWatchlistFromGitHub() {
-      const token = localStorage.getItem(CUSTOM_GH_KEY);
+      const token = getSyncToken();
       if (!token) {
         setSyncBtnStatus("☁️ 云端同步", "");
         return;
@@ -1832,7 +1836,7 @@
     }
 
     async function syncCustomWatchlistToGitHub(list) {
-      const token = localStorage.getItem(CUSTOM_GH_KEY);
+      const token = getSyncToken();
       const statusEl = document.getElementById("customSyncStatus");
       if (!token) {
         setSyncBtnStatus("☁️ 云端同步", "");
