@@ -117,6 +117,27 @@ def main() -> None:
     candidate_syms = list({s["symbol"] for s in (pre_bull + pre_bear)})
     logger.info("Fetching company-specific news for %d top candidates...", len(candidate_syms))
 
+    # Fetch ^KLSE benchmark first for relative strength (Alpha) & market regime
+    klse_ret_20d = 0.0
+    klse_above_ma20 = True
+    try:
+        klse_raw = backend._fetch_raw_stock("^KLSE", force_refresh=True)
+        klse_ret_20d = float(klse_raw.get("ret_20d", 0.0))
+        klse_ma20 = klse_raw.get("_ma20")
+        if klse_ma20:
+            klse_above_ma20 = float(klse_raw["price"]) >= float(klse_ma20)
+    except Exception as exc:
+        logger.warning("KLSE benchmark check failed: %s", exc)
+
+    is_defensive_regime = (not klse_above_ma20) and (news_ctx["macro_score_100"] < -25.0)
+    market_regime = {
+        "label": "偏弱防御模式" if is_defensive_regime else ("震荡中性" if not klse_above_ma20 else "趋势偏多"),
+        "is_defensive": is_defensive_regime,
+        "klse_ret_20d": round(klse_ret_20d, 2),
+        "klse_above_ma20": klse_above_ma20,
+    }
+    logger.info("Market regime: %s (KLSE 20d: %.2f%%)", market_regime["label"], klse_ret_20d)
+
     def _rescore_with_specific_news(sym: str) -> dict[str, Any]:
         raw = backend._fetch_raw_stock(sym, force_refresh=False)
         news_info = backend.get_stock_news_sentiment(sym, raw["name"], raw["sector"], fetch_specific=True)
@@ -126,7 +147,7 @@ def main() -> None:
             news_sentiment=float(news_info["score"]),
         )
         score = backend.compute_potential_score(raw, forecast)
-        return backend._build_summary_item(raw, forecast, score, news_info)
+        return backend._build_summary_item(raw, forecast, score, news_info, klse_ret_20d=klse_ret_20d)
 
     with ThreadPoolExecutor(max_workers=10) as executor:
         futs = {executor.submit(_rescore_with_specific_news, sym): sym for sym in candidate_syms}
@@ -149,24 +170,48 @@ def main() -> None:
     if len(liquid_indiv) < 20:
         liquid_indiv = [s for s in all_results if not s["symbol"].startswith("^") and s["price"] >= 0.10]
 
+    min_bt_win = 53.0 if is_defensive_regime else 48.0
     bullish_candidates = [
         s
         for s in liquid_indiv
         if 2 <= s["signals"]["predicted_up_days"] <= 7
         and s["signals"]["expected_return_7d"] > 0
         and s["rsi_14"] <= 72
+        and s["signals"].get("bias_ma20", 0.0) <= 15.0
+        and not (s["volume_ratio"] > 2.0 and s["signals"].get("upper_wick_ratio", 0.0) > 0.60)
+        and s["signals"].get("bt_win_rate", 50.0) >= min_bt_win
         and (s.get("news_sentiment") or {}).get("score", 0.0) >= -0.05
     ]
     if len(bullish_candidates) < 10:
         bullish_candidates = [
             s
             for s in liquid_indiv
-            if 2 <= s["signals"]["predicted_up_days"] <= 7 and s["signals"]["expected_return_7d"] > 0
+            if 2 <= s["signals"]["predicted_up_days"] <= 7
+            and s["signals"]["expected_return_7d"] > 0
+            and s["signals"].get("bias_ma20", 0.0) <= 18.0
         ]
     if len(bullish_candidates) < 10:
         bullish_candidates = [s for s in liquid_indiv if 2 <= s["signals"]["predicted_up_days"] <= 7]
 
-    top_bullish = sorted(bullish_candidates, key=lambda x: x["signals"]["bullish_rank_score"], reverse=True)[:10]
+    ranked_bull = sorted(bullish_candidates, key=lambda x: x["signals"]["bullish_rank_score"], reverse=True)
+
+    # Sector diversification: max 2 stocks per sector in Top 10 Buyable
+    top_bullish: list[dict[str, Any]] = []
+    sector_counts: dict[str, int] = {}
+    overflow: list[dict[str, Any]] = []
+    for s in ranked_bull:
+        sec = s.get("sector", "其他")
+        cnt = sector_counts.get(sec, 0)
+        if cnt < 2 and len(top_bullish) < 10:
+            top_bullish.append(s)
+            sector_counts[sec] = cnt + 1
+        else:
+            overflow.append(s)
+    for s in overflow:
+        if len(top_bullish) >= 10:
+            break
+        top_bullish.append(s)
+
     top_bearish = sorted(liquid_indiv, key=lambda x: x["signals"]["bearish_rank_score"], reverse=True)[:10]
 
     # Run autonomous daily 1-share buy & auto-sell evaluation
@@ -220,6 +265,7 @@ def main() -> None:
     bundle = {
         "generated_at_myt": datetime.now(backend.MYT).strftime("%Y-%m-%d %H:%M:%S MYT"),
         "market": backend.get_bursa_market_status(),
+        "market_regime": market_regime,
         "scan_progress": {
             "is_running": False,
             "scanned": len(active_syms),

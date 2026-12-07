@@ -558,7 +558,7 @@
         <div class="signal-panel-header">
           <div class="signal-panel-title">
             <span>📈 今日建议买入 Top 10 潜力股 & 卖出时机</span>
-            <span class="signal-badge-bull">可买入 · 7天内波段</span>
+            <span class="signal-badge-bull" id="regimeBadge">可买入 · 7天内波段</span>
           </div>
           <span class="mono" style="font-size:0.72rem;color:var(--text-muted);" id="bullishSignalTime">--</span>
         </div>
@@ -897,6 +897,13 @@
       const prog = b.scan_progress || {};
       document.getElementById("scanProgressBadge").textContent = `全市场已完成 (${prog.valid_count || (b.stocks || []).length} 只活跃股)`;
 
+      const reg = b.market_regime || {};
+      const regEl = document.getElementById("regimeBadge");
+      if (regEl && reg.label) {
+        regEl.textContent = `大盘: ${reg.label} · 行业分散`;
+        regEl.className = reg.is_defensive ? "signal-badge-bear" : "signal-badge-bull";
+      }
+
       renderTradeSignals(b.top_bullish || [], b.top_bearish || [], b.generated_at_myt);
       if (b.journal) renderJournal(b.journal.summary, b.journal.records || [], b.journal.daily_stats || []);
       renderWatchlist();
@@ -921,11 +928,13 @@
           selectStock(s.symbol);
           if (window.innerWidth <= 768) document.getElementById("chartSection").scrollIntoView({ behavior: "smooth" });
         });
+        const btWin = sig.bt_win_rate !== undefined ? `回测胜率 ${sig.bt_win_rate}%` : "";
+        const alphaStr = sig.alpha_20d !== undefined ? `Alpha ${sig.alpha_20d > 0 ? "+" : ""}${sig.alpha_20d}%` : "";
         tr.innerHTML = `
           <td class="mono" data-label="买入排名 #" style="font-weight:700;color:${idx < 3 ? "var(--warn)" : "var(--text-muted)"};">${idx + 1}</td>
           <td><div class="mono" style="font-weight:700;">${s.symbol} ${nsBadge}</div><div style="font-size:0.72rem;color:var(--text-muted);">${s.name} · ${s.sector}</div></td>
           <td class="mono" style="font-weight:700;">${fmtPrice(s.price, s.currency)}</td>
-          <td><span class="chg-badge chg-up">预计涨 ${sig.predicted_up_days ?? "--"} 天</span><div class="mono" style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">7日概率 ${sig.prob_up_7d ?? "--"}% · 至 ${sig.peak_date || "--"}</div></td>
+          <td><span class="chg-badge chg-up">预计涨 ${sig.predicted_up_days ?? "--"} 天</span><div class="mono" style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">7日概率 ${sig.prob_up_7d ?? "--"}% · ${btWin}</div><div class="mono" style="font-size:0.68rem;color:var(--accent);">${alphaStr} · 至 ${sig.peak_date || "--"}</div></td>
           <td class="mono"><div style="color:var(--up);font-weight:700;">${fmtPrice(sig.target_sell_price, s.currency)} (+${sig.target_gain_pct ?? 0}%)</div><div style="font-size:0.7rem;color:var(--text-muted);">止损 ${fmtPrice(sig.stop_loss_price, s.currency)}</div></td>
           <td class="sell-timing-text">${sig.sell_timing || "--"}</td>
         `;

@@ -143,17 +143,45 @@ _NEG_KEYWORDS = {
 }
 
 
+_POS_PHRASES = (
+    "return to profit", "back in the black", "beat expectations", "beats estimates",
+    "record profit", "record revenue", "contract win", "wins contract", "secures contract",
+    "bags contract", "higher dividend", "special dividend", "narrow loss", "narrowed loss",
+    "raises target", "upgrades to buy", "stronger earnings", "profit surge", "profit jump",
+)
+_NEG_PHRASES = (
+    "profit drop", "profit drops", "profit fall", "profit falls", "profit slump",
+    "earnings drop", "earnings fall", "miss expectations", "misses estimates",
+    "widens loss", "widened loss", "slips into red", "cuts dividend", "downgrades to sell",
+    "not expected to rise", "probe into", "faces lawsuit", "trading suspended",
+)
+
+
 def _score_headline_sentiment(title: str) -> float:
-    """Return sentiment score in [-1.0, +1.0] for a financial news headline."""
-    words = re.findall(r"[a-z]+", title.lower())
+    """Return sentiment score in [-1.0, +1.0] using financial N-gram phrases + keyword weighting."""
+    low = title.lower()
+    phrase_score = 0.0
+    for p in _POS_PHRASES:
+        if p in low:
+            phrase_score += 0.65
+    for p in _NEG_PHRASES:
+        if p in low:
+            phrase_score -= 0.65
+
+    words = re.findall(r"[a-z]+", low)
     if not words:
-        return 0.0
+        return float(max(-1.0, min(1.0, phrase_score)))
+
     pos = sum(1 for w in words if w in _POS_KEYWORDS)
     neg = sum(1 for w in words if w in _NEG_KEYWORDS)
-    if pos == 0 and neg == 0:
-        return 0.0
-    raw = (pos - neg) / max(1, pos + neg)
-    return float(max(-1.0, min(1.0, raw)))
+    word_score = (pos - neg) / max(1, pos + neg) if (pos or neg) else 0.0
+
+    # If a strong negative/positive financial phrase matched, let phrase dominate over raw word bag
+    if phrase_score != 0.0:
+        combined = 0.70 * max(-1.0, min(1.0, phrase_score)) + 0.30 * word_score
+    else:
+        combined = word_score
+    return float(max(-1.0, min(1.0, combined)))
 
 
 def _fetch_google_news_rss(query: str, limit: int = 40) -> list[dict[str, Any]]:
@@ -531,6 +559,13 @@ def _fetch_raw_stock(symbol: str, force_refresh: bool = False) -> dict[str, Any]
     last_bar_date = records[-1]["date"]
     rsi_14 = _compute_rsi(hist["Close"], 14)
 
+    closes_arr = hist["Close"].to_numpy(dtype=float)
+    ret_20d = ((closes_arr[-1] - closes_arr[-min(21, len(closes_arr))]) / max(closes_arr[-min(21, len(closes_arr))], 1e-6)) * 100.0
+    last_bar = records[-1]
+    bar_range = max((last_bar["high"] or latest_close) - (last_bar["low"] or latest_close), 1e-6)
+    body_top = max(last_bar["open"] or latest_close, last_bar["close"] or latest_close)
+    upper_wick_ratio = round(max(0.0, ((last_bar["high"] or latest_close) - body_top) / bar_range), 2)
+
     payload = {
         "symbol": symbol,
         "name": display_name,
@@ -545,10 +580,13 @@ def _fetch_raw_stock(symbol: str, force_refresh: bool = False) -> dict[str, Any]
         "pe_ratio": pe_ratio,
         "dividend_yield": div_yield,
         "rsi_14": round(rsi_14, 1),
+        "ret_20d": round(float(ret_20d), 2),
+        "upper_wick_ratio": upper_wick_ratio,
         "last_bar_date": last_bar_date,
         "fetched_at_myt": datetime.now(MYT).strftime("%Y-%m-%d %H:%M:%S MYT"),
         "history": records,
-        "_close_series": hist["Close"].to_numpy(dtype=float),
+        "_close_series": closes_arr,
+        "_close_series_1y": hist_1y["Close"].to_numpy(dtype=float),
         "_ma5": _safe_float(hist["MA5"].iloc[-1], 4),
         "_ma20": _safe_float(hist["MA20"].iloc[-1], 4),
         "_ma60": _safe_float(hist["MA60"].iloc[-1], 4),
@@ -600,17 +638,21 @@ def run_forecast_model(
     hist_daily_drift = float(np.mean(daily_log_returns[-20:])) if len(daily_log_returns) > 0 else 0.0
     hist_daily_drift = float(np.clip(hist_daily_drift, -0.010, 0.010))
 
-    # Moving average regime alignment boost
+    # Moving average regime alignment boost & overextension bias penalty
     ma5_val = float(np.mean(close_prices[-min(5, len(close_prices)):]))
     ma20_val = float(np.mean(close_prices[-min(20, len(close_prices)):]))
+    bias_ma20 = ((s0 - ma20_val) / max(ma20_val, 1e-6)) * 100.0
     ma_boost = 0.0
     if s0 > ma5_val > ma20_val:
         ma_boost = 0.003
     elif s0 < ma5_val < ma20_val:
         ma_boost = -0.003
 
+    # Anti-chasing mean-reversion drag if stretched >8% above MA20
+    bias_drag = -max(0.0, bias_ma20 - 8.0) * 0.0008
+
     news_daily_drift = float(np.clip(news_sentiment, -1.0, 1.0)) * 0.008
-    base_daily_drift = (0.60 * ridge_daily_drift + 0.40 * hist_daily_drift) + ma_boost + news_daily_drift
+    base_daily_drift = (0.60 * ridge_daily_drift + 0.40 * hist_daily_drift) + ma_boost + bias_drag + news_daily_drift
     sandbox_daily_drift = (trend_adj_pct / 100.0) / 252.0
 
     # Gentle RSI-aware decay so strong trends sustain 75-90% probability while peaking across 2-7 days
@@ -770,11 +812,45 @@ def compute_potential_score(stock_data: dict[str, Any], forecast: dict[str, Any]
     }
 
 
+def compute_walk_forward_backtest(closes_1y: np.ndarray, horizon: int = 5) -> dict[str, Any]:
+    """Walk-forward backtest over past 1-year daily prices to calibrate signal win-rate."""
+    n = len(closes_1y)
+    if n < 50:
+        return {"bt_win_rate": 50.0, "bt_avg_ret": 0.0, "bt_samples": 0}
+
+    wins = 0
+    total = 0
+    rets: list[float] = []
+    # Step every 4 trading days from day 30 up to n - horizon - 1
+    for t in range(30, n - horizon, 4):
+        p_t = closes_1y[t]
+        ma5_t = float(np.mean(closes_1y[t - 4 : t + 1]))
+        ma20_t = float(np.mean(closes_1y[t - 19 : t + 1]))
+        slope_20 = (p_t - closes_1y[t - 20]) / max(closes_1y[t - 20], 1e-6)
+        # Check if bullish trend condition held at t
+        if p_t >= ma5_t and ma5_t >= ma20_t and slope_20 > 0:
+            fwd_ret = (closes_1y[t + horizon] - p_t) / max(p_t, 1e-6) * 100.0
+            rets.append(float(fwd_ret))
+            total += 1
+            if fwd_ret > 0:
+                wins += 1
+
+    # Bayesian smoothing toward 50% prior (k=6 pseudo-observations) to avoid small-sample overfitting
+    smoothed_win = ((wins + 3.0) / (total + 6.0)) * 100.0
+    avg_ret = float(np.mean(rets)) if rets else 0.0
+    return {
+        "bt_win_rate": round(smoothed_win, 1),
+        "bt_avg_ret": round(avg_ret, 2),
+        "bt_samples": total,
+    }
+
+
 def compute_trade_signals(
     raw: dict[str, Any],
     forecast: dict[str, Any],
     score: dict[str, Any],
     news_info: dict[str, Any] | None = None,
+    klse_ret_20d: float = 0.0,
 ) -> dict[str, Any]:
     """Compute pre-market bullish sell-timing targets and bearish risk signals."""
     price = float(raw["price"])
@@ -784,13 +860,23 @@ def compute_trade_signals(
     daily_vol = float(forecast["daily_volatility_pct"]) / 100.0
     news_score = float((news_info or {}).get("score", 0.0))
 
+    closes_1y = raw.get("_close_series_1y", raw["_close_series"])
+    bt = compute_walk_forward_backtest(closes_1y, horizon=5)
+
+    ret_20d = float(raw.get("ret_20d", 0.0))
+    alpha_20d = round(ret_20d - klse_ret_20d, 2)
+    bias_ma20 = round(((price - ma20) / max(ma20, 1e-6)) * 100.0, 2) if ma20 else 0.0
+    upper_wick = float(raw.get("upper_wick_ratio", 0.0))
+
     h1 = forecast["horizons"]["1"]
     h7 = forecast["horizons"]["7"]
     h14 = forecast["horizons"]["14"]
 
     prob_up_1d = float(h1["prob_up"])
     prob_down_1d = round(100.0 - prob_up_1d, 1)
-    prob_up_7d = float(h7["prob_up"])
+    mc_prob_up_7d = float(h7["prob_up"])
+    # Calibrate 7-day probability with historical walk-forward win-rate (72% model + 28% empirical backtest)
+    prob_up_7d = round(min(95.0, max(5.0, 0.72 * mc_prob_up_7d + 0.28 * bt["bt_win_rate"])), 1)
     prob_down_7d = round(100.0 - prob_up_7d, 1)
     prob_up_14d = float(h14["prob_up"])
 
@@ -830,7 +916,13 @@ def compute_trade_signals(
     bearish_reason = " · ".join(reasons[:2]) if reasons else "短期下行概率占优，建议回避或逢高减仓"
 
     bullish_rank_score = round(
-        prob_up_7d * 0.42 + prob_up_14d * 0.23 + float(score["total"]) * 0.25 + news_score * 18.0,
+        prob_up_7d * 0.38
+        + prob_up_14d * 0.18
+        + float(score["total"]) * 0.22
+        + bt["bt_win_rate"] * 0.14
+        + news_score * 18.0
+        + float(np.clip(alpha_20d, -10.0, 15.0)) * 0.40
+        - max(0.0, bias_ma20 - 10.0) * 1.2,
         2,
     )
     bearish_rank_score = round(
@@ -844,6 +936,12 @@ def compute_trade_signals(
         "prob_up_7d": prob_up_7d,
         "prob_down_7d": prob_down_7d,
         "prob_up_14d": prob_up_14d,
+        "bt_win_rate": bt["bt_win_rate"],
+        "bt_avg_ret": bt["bt_avg_ret"],
+        "bt_samples": bt["bt_samples"],
+        "alpha_20d": alpha_20d,
+        "bias_ma20": bias_ma20,
+        "upper_wick_ratio": upper_wick,
         "predicted_up_days": predicted_up_days,
         "peak_date": peak_date,
         "expected_return_1d": h1["expected_return_pct"],
@@ -864,9 +962,10 @@ def _build_summary_item(
     forecast: dict[str, Any],
     score: dict[str, Any],
     news_info: dict[str, Any] | None = None,
+    klse_ret_20d: float = 0.0,
 ) -> dict[str, Any]:
     h30 = forecast["horizons"]["30"]
-    signals = compute_trade_signals(raw, forecast, score, news_info)
+    signals = compute_trade_signals(raw, forecast, score, news_info, klse_ret_20d=klse_ret_20d)
     return {
         "symbol": raw["symbol"],
         "name": raw["name"],
