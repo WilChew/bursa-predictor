@@ -154,6 +154,7 @@ def main() -> None:
             "ret_20d": round(float(raw.get("ret_20d", 0.0)), 2),
             "rsi_14": existing.get("rsi_14", 50.0),
             "prob_up_7d": ex_sig.get("prob_up_7d", 50.0),
+            "exp_ret_7d": ex_sig.get("expected_return_7d", 0.0),
             "bt_win_rate": ex_sig.get("bt_win_rate", 50.0),
             "predicted_up_days": ex_sig.get("predicted_up_days", 4),
         }
@@ -199,20 +200,29 @@ def main() -> None:
             item = backend._build_summary_item(raw, forecast, score, news_info, klse_ret_20d=klse_ret_20d)
             if sym in ai_scores:
                 ai = ai_scores[sym]
-                adj = float(ai.get("prob_adj", 0.0))
                 ai_act = str(ai.get("action", "HOLD"))
-                new_p7 = round(max(5.0, min(92.0, float(item["signals"]["prob_up_7d"]) + adj)), 1)
+                old_p7 = float(item["signals"]["prob_up_7d"])
+                new_p7 = round(max(5.0, min(92.0, float(ai.get("prob_up_7d", old_p7)))), 1)
+                new_ret = round(float(ai.get("expected_return_7d", item["signals"]["expected_return_7d"])), 2)
+                new_days = max(2, min(7, int(ai.get("predicted_up_days", item["signals"]["predicted_up_days"]))))
                 item["signals"]["prob_up_7d"] = new_p7
                 item["signals"]["prob_down_7d"] = round(100.0 - new_p7, 1)
+                item["signals"]["expected_return_7d"] = new_ret
+                item["signals"]["predicted_up_days"] = new_days
+                if new_ret > 0:
+                    gain_pct = round(max(2.0, new_ret), 2)
+                    item["signals"]["target_gain_pct"] = gain_pct
+                    item["signals"]["target_sell_price"] = round(float(item["price"]) * (1.0 + gain_pct / 100.0), 3)
                 item["signals"]["ai_action"] = ai_act
+                prob_delta = new_p7 - old_p7
                 act_bull_delta = 15.0 if ai_act == "BUY" else (-25.0 if ai_act == "SELL" else 0.0)
                 act_bear_delta = 18.0 if ai_act == "SELL" else (-15.0 if ai_act == "BUY" else 0.0)
                 intraday_penalty = -8.0 if float(item.get("change_pct", 0.0)) < 0.0 else 0.0
                 item["signals"]["bullish_rank_score"] = round(
-                    float(item["signals"]["bullish_rank_score"]) + adj * 0.5 + act_bull_delta + intraday_penalty, 2
+                    float(item["signals"]["bullish_rank_score"]) + prob_delta * 0.5 + act_bull_delta + intraday_penalty, 2
                 )
                 item["signals"]["bearish_rank_score"] = round(
-                    float(item["signals"]["bearish_rank_score"]) - adj * 0.5 + act_bear_delta, 2
+                    float(item["signals"]["bearish_rank_score"]) - prob_delta * 0.5 + act_bear_delta, 2
                 )
             results_map[sym] = item
         except Exception:
@@ -333,8 +343,10 @@ def main() -> None:
                 news_sentiment=float(news_info["score"]),
             )
             if sym in results_map and isinstance(forecast.get("horizons"), dict) and "7" in forecast["horizons"]:
-                forecast["horizons"]["7"]["prob_up"] = results_map[sym]["signals"]["prob_up_7d"]
-                forecast["horizons"]["7"]["prob_down"] = results_map[sym]["signals"]["prob_down_7d"]
+                sig = results_map[sym]["signals"]
+                forecast["horizons"]["7"]["prob_up"] = sig["prob_up_7d"]
+                forecast["horizons"]["7"]["prob_down"] = sig["prob_down_7d"]
+                forecast["horizons"]["7"]["expected_return_pct"] = sig["expected_return_7d"]
             details[sym] = {
                 "stock": results_map.get(sym),
                 "news": news_info,

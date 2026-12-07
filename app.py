@@ -317,7 +317,7 @@ def get_stock_news_sentiment(
 def batch_analyze_news_with_gemini(
     candidates_news: dict[str, dict[str, Any]],
 ) -> dict[str, dict[str, Any]]:
-    """Use Gemini AI to judge BUY/HOLD/SELL and adjust 7-day up probability using news + quant metrics."""
+    """Use Gemini AI to judge BUY/HOLD/SELL, 7-day up probability, and expected return % from quant analysis + news."""
     api_key = os.environ.get("GEMINI_API_KEY", "") or GEMINI_API_KEY
     if not api_key or not candidates_news:
         return {}
@@ -330,8 +330,8 @@ def batch_analyze_news_with_gemini(
             f"price={q.get('price', '--')}, today={q.get('change_pct', '--')}%, "
             f"vol_ratio={q.get('volume_ratio', '--')}x, ret5d={q.get('ret_5d', '--')}%, "
             f"ret20d={q.get('ret_20d', '--')}%, rsi14={q.get('rsi_14', '--')}, "
-            f"quant_prob_up_7d={q.get('prob_up_7d', '--')}%, bt_win={q.get('bt_win_rate', '--')}%, "
-            f"pred_days={q.get('predicted_up_days', '--')}d"
+            f"quant_prob_up_7d={q.get('prob_up_7d', '--')}%, quant_exp_ret_7d={q.get('exp_ret_7d', '--')}%, "
+            f"bt_win={q.get('bt_win_rate', '--')}%, quant_days={q.get('predicted_up_days', '--')}d"
         )
         news_str = " | ".join(titles) if titles else "No recent company headlines"
         lines.append(f"- {sym} ({info.get('name', sym)}) [{q_str}] News: {news_str}")
@@ -339,18 +339,20 @@ def batch_analyze_news_with_gemini(
         return {}
 
     prompt = (
-        "You are an autonomous Bursa Malaysia AI portfolio manager. For each stock below, combine its "
-        "quantitative technical metrics, today's intraday move (today%), volume ratio, AND recent news headlines "
-        "to decide whether to BUY, HOLD, or SELL for a 2-7 trading day swing horizon.\n"
-        "Important rule: Do NOT recommend BUY on stocks that are already falling today (today < 0%) with weak volume; "
-        "prefer stocks with positive intraday momentum (today >= 0%) and supportive volume.\n"
+        "You are an autonomous Bursa Malaysia AI portfolio manager. All market data has been fetched and "
+        "quantitatively analyzed above. Now review each candidate's quantitative metrics, today's move (today%), "
+        "volume ratio, AND recent news headlines to make the final BUY/HOLD/SELL decision and forecast.\n"
+        "Important rules:\n"
+        "1. Do NOT recommend BUY on stocks falling today (today < 0%) with weak volume, or stocks with negative news.\n"
+        "2. Anchor your forecast realistically near quant_prob_up_7d and quant_exp_ret_7d, adjusting for news & setup.\n"
         "Return ONLY valid JSON mapping each symbol to an object with:\n"
-        '  "action": "BUY" (strong upside setup + no negative catalyst), "SELL" (bearish setup or negative catalyst), or "HOLD" (mixed/unclear);\n'
-        '  "prob_adj": integer from -15 to +15 representing percentage-point adjustment to quant_prob_up_7d '
-        "(positive if news + setup boost upside probability, negative if bearish/risky, 0 if neutral);\n"
-        '  "score": integer from -100 to +100 representing overall short-term news/catalyst conviction;\n'
+        '  "action": "BUY" | "HOLD" | "SELL";\n'
+        '  "prob_up_7d": number (5.0 to 92.0) — your judged 7-day upside probability %;\n'
+        '  "expected_return_7d": number (-20.0 to +25.0) — your judged 7-day expected return % (positive for gains, negative for drops);\n'
+        '  "predicted_up_days": integer (2 to 7) — optimal holding/upside trading days;\n'
+        '  "score": integer (-100 to +100) — news & catalyst conviction score;\n'
         '  "reason": concise Chinese summary <= 16 chars.\n\n'
-        "Candidates:\n" + "\n".join(lines)
+        "Analyzed Candidates:\n" + "\n".join(lines)
     )
 
     payload = {
@@ -386,18 +388,26 @@ def batch_analyze_news_with_gemini(
                 for sym, val in parsed.items():
                     if isinstance(val, dict) and "score" in val:
                         s_val = float(max(-100.0, min(100.0, float(val["score"]))))
-                        adj_val = float(max(-15.0, min(15.0, float(val.get("prob_adj", 0.0)))))
                         act = str(val.get("action", "HOLD")).strip().upper()
                         if act not in ("BUY", "HOLD", "SELL"):
                             act = "BUY" if s_val >= 15 else ("SELL" if s_val <= -15 else "HOLD")
+                        q_ctx = (candidates_news.get(sym) or {}).get("quant") or {}
+                        base_p7 = float(q_ctx.get("prob_up_7d", 50.0) or 50.0)
+                        base_ret = float(q_ctx.get("exp_ret_7d", 0.0) or 0.0)
+                        base_days = int(q_ctx.get("predicted_up_days", 4) or 4)
+                        p7_val = float(val.get("prob_up_7d", base_p7))
+                        ret_val = float(val.get("expected_return_7d", base_ret))
+                        days_val = int(round(float(val.get("predicted_up_days", base_days))))
                         out[sym] = {
                             "action": act,
-                            "prob_adj": round(adj_val, 1),
+                            "prob_up_7d": round(max(5.0, min(92.0, p7_val)), 1),
+                            "expected_return_7d": round(max(-20.0, min(25.0, ret_val)), 2),
+                            "predicted_up_days": max(2, min(7, days_val)),
                             "score": round(s_val / 100.0, 3),
                             "score_100": round(s_val, 1),
                             "reason": str(val.get("reason", ""))[:30],
                         }
-            logger.info("Gemini AI (%s) trade & probability judgment succeeded for %d stocks.", model_name, len(out))
+            logger.info("Gemini AI (%s) trade & return judgment succeeded for %d stocks.", model_name, len(out))
             return out
         except Exception as exc:
             logger.warning("Gemini batch news analysis (%s) failed: %s", model_name, exc)
