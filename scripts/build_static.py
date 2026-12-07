@@ -111,19 +111,38 @@ def main() -> None:
             s for s in all_results if not s["symbol"].startswith("^") and s["price"] >= 0.10
         ]
 
-    # Load user's persistent custom watchlist if present
+    # Load user's persistent custom watchlist if present (supports strings or {symbol, buy_price, buy_date, shares})
     custom_watchlist_path = os.path.join(ROOT_DIR, "custom_watchlist.json")
     custom_syms: list[str] = []
+    custom_entries: list[dict[str, Any]] = []
     if os.path.exists(custom_watchlist_path):
         try:
             with open(custom_watchlist_path, "r", encoding="utf-8") as cw_file:
                 loaded_cw = json.load(cw_file)
             if isinstance(loaded_cw, list):
-                custom_syms = [
-                    backend.normalize_symbol(str(x))
-                    for x in loaded_cw
-                    if str(x).strip() and backend.normalize_symbol(str(x)) in results_map
-                ]
+                for item in loaded_cw:
+                    if isinstance(item, dict):
+                        sym_norm = backend.normalize_symbol(str(item.get("symbol", "")))
+                        if sym_norm and sym_norm in results_map:
+                            custom_syms.append(sym_norm)
+                            custom_entries.append({
+                                "symbol": sym_norm,
+                                "buy_price": float(item["buy_price"]) if item.get("buy_price") not in (None, "") else float(results_map[sym_norm]["price"]),
+                                "buy_date": str(item.get("buy_date") or datetime.now(backend.MYT).strftime("%Y-%m-%d")),
+                                "shares": max(1, int(float(item.get("shares") or 100))),
+                                "updated_at": str(item.get("updated_at") or ""),
+                            })
+                    elif str(item).strip():
+                        sym_norm = backend.normalize_symbol(str(item))
+                        if sym_norm in results_map:
+                            custom_syms.append(sym_norm)
+                            custom_entries.append({
+                                "symbol": sym_norm,
+                                "buy_price": float(results_map[sym_norm]["price"]),
+                                "buy_date": datetime.now(backend.MYT).strftime("%Y-%m-%d"),
+                                "shares": 100,
+                                "updated_at": "",
+                            })
         except Exception as exc:
             logger.warning("Failed to load custom_watchlist.json: %s", exc)
 
@@ -416,7 +435,7 @@ def main() -> None:
             "updated_at_myt": news_ctx["updated_at_myt"],
             "headlines": news_ctx["headlines"][:6],
         },
-        "custom_watchlist": custom_syms,
+        "custom_watchlist": custom_entries,
         "stocks": all_results,
         "top_bullish": top_bullish,
         "top_bearish": top_bearish,
