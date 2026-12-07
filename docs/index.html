@@ -552,7 +552,6 @@
         </div>
       </div>
       <div class="topbar-controls">
-        <div class="quote-time" id="macroNewsBadge">马股新闻情绪: --</div>
         <div class="quote-time" id="globalAiAccBadge">🧠 全局 AI 战绩: --</div>
         <div class="quote-time" id="quoteTimeDisplay">快照更新时间: --</div>
         <button type="button" class="btn btn-primary" id="reloadSnapshotBtn">重新加载快照</button>
@@ -602,7 +601,7 @@
           <span class="mono" style="font-size:0.72rem;color:var(--text-muted);" id="bearishSignalTime">--</span>
         </div>
         <div class="signal-table-wrap">
-          <table class="signal-table mobile-card-table">
+          <table class="signal-table mobile-card-table bullish-compact-table">
             <thead>
               <tr>
                 <th>#</th>
@@ -610,7 +609,6 @@
                 <th>现价</th>
                 <th>7日下跌概率</th>
                 <th>预期7日跌幅 / 下探P10</th>
-                <th>风险原因</th>
               </tr>
             </thead>
             <tbody id="topBearishBody"></tbody>
@@ -897,14 +895,6 @@
             </div>
           </div>
         </div>
-
-        <div class="sandbox-card">
-          <div class="sandbox-header">
-            <span class="sandbox-title">📰 市场与个股新闻情绪因子（已计入预测概率）</span>
-            <span class="mono" style="font-size:0.78rem;color:var(--text-muted);" id="newsImpactBadge">--</span>
-          </div>
-          <div id="newsHeadlinesList" style="display:flex;flex-direction:column;gap:8px;font-size:0.8rem;"></div>
-        </div>
       </section>
     </main>
 
@@ -997,12 +987,6 @@
       document.getElementById("marketStatusPill").classList.toggle("open", Boolean(m.is_open));
       document.getElementById("quoteTimeDisplay").textContent = `快照更新时间: ${b.generated_at_myt || m.server_time_myt || "--"}`;
 
-      const ns = b.news_summary || {};
-      const nBadge = document.getElementById("macroNewsBadge");
-      const nSign = (ns.macro_score_100 || 0) > 0 ? "+" : "";
-      nBadge.textContent = `马股新闻情绪: ${ns.macro_label || "中性"} (${nSign}${ns.macro_score_100 ?? 0})`;
-      nBadge.style.color = (ns.macro_score_100 || 0) > 8 ? "var(--up)" : (ns.macro_score_100 || 0) < -8 ? "var(--down)" : "var(--text-muted)";
-
       const gAi = (b.ai_accuracy && b.ai_accuracy.global_stats) || {};
       const gBadge = document.getElementById("globalAiAccBadge");
       if (gBadge) {
@@ -1082,7 +1066,6 @@
           <td class="mono" style="font-weight:700;">${fmtPrice(s.price, s.currency)}</td>
           <td><span class="chg-badge chg-down">${sig.prob_down_7d ?? "--"}%</span><div class="mono" style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">今日 ${sig.prob_down_1d ?? "--"}%</div></td>
           <td class="mono"><div style="color:var(--down);font-weight:700;">${exp7 > 0 ? "+" : ""}${exp7}%</div><div style="font-size:0.7rem;color:var(--text-muted);">下探 ${fmtPrice(sig.p10_price_7d, s.currency)}</div></td>
-          <td class="bear-reason-text">${sig.bearish_reason || "--"}</td>
         `;
         bearBody.appendChild(tr);
       });
@@ -1350,32 +1333,7 @@
       document.getElementById("kpiFundamentals").textContent = `P/E ${s.pe_ratio ?? "--"} · 股息 ${s.dividend_yield !== null ? s.dividend_yield + "%" : "--"}`;
       document.getElementById("kpiVolRsi").textContent = `量比: ${s.volume_ratio}x · RSI(14): ${s.rsi_14}`;
 
-      renderNewsPanel(detail.news, fc);
       renderMainChart(detail.history, fc);
-    }
-
-    function renderNewsPanel(news, forecast) {
-      const badge = document.getElementById("newsImpactBadge");
-      const list = document.getElementById("newsHeadlinesList");
-      if (!news) return;
-      const s100 = news.score_100 ?? 0;
-      badge.textContent = `综合新闻影响: ${news.label || "中性"} (${s100 > 0 ? "+" : ""}${s100}) · 已计入涨跌概率`;
-      badge.style.color = s100 > 8 ? "var(--up)" : s100 < -8 ? "var(--down)" : "var(--text-muted)";
-
-      list.innerHTML = "";
-      (news.headlines || []).forEach((h) => {
-        const tagClass = h.tag === "利好" ? "chg-up" : h.tag === "利空" ? "chg-down" : "chg-flat";
-        const row = document.createElement("div");
-        row.style.cssText = "display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:6px 8px;border-radius:6px;background:var(--bg-input);border:1px solid var(--border);";
-        row.innerHTML = `
-          <div style="display:flex;align-items:flex-start;gap:8px;min-width:0;">
-            <span class="chg-badge ${tagClass}" style="flex-shrink:0;margin-top:2px;">${h.tag}</span>
-            <a href="${h.link || "#"}" target="_blank" rel="noopener noreferrer" style="color:var(--text-main);text-decoration:none;line-height:1.4;">${h.title}</a>
-          </div>
-          <span class="mono" style="font-size:0.7rem;color:var(--text-dim);flex-shrink:0;">${h.source || ""}</span>
-        `;
-        list.appendChild(row);
-      });
     }
 
     function renderMainChart(hist, forecast) {
