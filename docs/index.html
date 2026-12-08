@@ -758,7 +758,7 @@
                 <th>#</th>
                 <th>代码 / 名称</th>
                 <th>现价 / 今日实际</th>
-                <th>开盘前 AI 今日判断</th>
+                <th>开盘前 AI 深度研判（含维持天数）</th>
                 <th>买入明细 / 实时盈亏</th>
               </tr>
             </thead>
@@ -1796,6 +1796,15 @@
             ? `<span class="chg-badge chg-up">AI 看涨 (${probUp}%)</span>`
             : `<span class="chg-badge chg-down">AI 看跌 (${(100 - probUp).toFixed(1)}%)</span>`;
           const expTxt = `预期今日 ${expRet > 0 ? "+" : ""}${expRet}%${statusTag}`;
+          const deep = (b.custom_deep && b.custom_deep[sym]) || (srvDay.custom_deep && srvDay.custom_deep[sym]) || null;
+          const sDir = (deep && deep.sustain_dir) || sig.sustain_dir || (dir === "UP" ? "涨" : "跌");
+          const sDays = (deep && deep.sustain_days) || sig.sustain_days || sig.predicted_up_days || 3;
+          const sRet = (deep && deep.sustain_exp_ret !== undefined) ? deep.sustain_exp_ret : (sig.sustain_exp_ret ?? sig.expected_return_7d ?? 0);
+          const sAct = (deep && deep.action) || sig.custom_action || (sDir === "涨" ? "继续持有" : "观望");
+          const sSummary = (deep && deep.deep_summary) || sig.deep_summary || "";
+          const sustainCls = sDir === "涨" ? "chg-up" : "chg-down";
+          const sustainBadge = `<span class="chg-badge ${sustainCls}" style="font-size:0.68rem;">预计持续${sDir} ${sDays} 天 (${sRet > 0 ? "+" : ""}${sRet}%) · ${sAct}</span>`;
+          const deepNote = sSummary ? `<div style="font-size:0.7rem;color:var(--text-muted);margin-top:3px;line-height:1.35;max-width:340px;white-space:normal;">📰 ${sSummary}</div>` : "";
           const pColor = pnl > 0 ? "var(--up)" : pnl < 0 ? "var(--down)" : "var(--text-muted)";
 
           const tr = document.createElement("tr");
@@ -1804,7 +1813,7 @@
             <td class="mono" data-label="自选 #" style="font-weight:700;color:var(--text-muted);">${idx + 1}</td>
             <td style="cursor:pointer;"><div class="mono" style="font-weight:700;">${s.symbol}</div><div class="stock-sub" style="font-size:0.72rem;color:var(--text-muted);">${s.name}</div></td>
             <td class="mono"><div style="font-weight:700;">${fmtPrice(s.price, s.currency)}</div><div><span class="chg-badge ${chgCls}" style="font-size:0.68rem;">${s.change_pct > 0 ? "+" : ""}${s.change_pct.toFixed(2)}%</span></div></td>
-            <td>${dirBadge}<div class="mono" style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">${expTxt}</div></td>
+            <td><div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;">${dirBadge} ${sustainBadge}</div><div class="mono" style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">${expTxt}</div>${deepNote}</td>
             <td class="mono">
               <div style="font-size:0.72rem;color:var(--text-muted);">${entry.buy_date} · ${shares} 股 @ ${fmtPrice(buyPrice, s.currency)}</div>
               <div style="color:${pColor};font-weight:700;margin-top:2px;">${pnl > 0 ? "+" : ""}${pnl.toFixed(2)} MYR (${pnlPct > 0 ? "+" : ""}${pnlPct.toFixed(2)}%)</div>

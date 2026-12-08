@@ -55,6 +55,7 @@ def _update_ai_accuracy_ledger(
     results_map: dict[str, dict[str, Any]],
     tracked_syms: set[str],
     is_premarket: bool,
+    custom_deep: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Lock pre-market AI predictions (Top 10 Bull/Bear + custom lists) and settle after 17:00 MYT close."""
     ledger_path = os.path.join(ROOT_DIR, "ai_accuracy_ledger.json")
@@ -101,6 +102,13 @@ def _update_ai_accuracy_ledger(
                 }
             else:
                 preds[sym]["actual_chg_pct"] = float(item.get("change_pct", 0.0))
+
+    if now_myt.weekday() < 5 and custom_deep:
+        day_entry = daily.setdefault(today_str, {"settled": False, "correct": 0, "wrong": 0, "predictions": {}})
+        c_deep_map = day_entry.setdefault("custom_deep", {})
+        for sym, d_val in custom_deep.items():
+            if sym not in c_deep_map:
+                c_deep_map[sym] = d_val
 
     # Settle previous days or today after 17:00 MYT close
     for d_str in sorted(daily.keys()):
@@ -387,16 +395,22 @@ def main() -> None:
     today_str = now_myt.strftime("%Y-%m-%d")
     ledger_path = os.path.join(ROOT_DIR, "ai_accuracy_ledger.json")
     today_preds: dict[str, Any] = {}
+    today_custom_deep: dict[str, Any] = {}
     if os.path.exists(ledger_path):
         try:
             with open(ledger_path, "r", encoding="utf-8") as lf:
                 l_data = json.load(lf)
-            today_preds = (l_data.get("daily") or {}).get(today_str, {}).get("predictions") or {}
+            day_obj = (l_data.get("daily") or {}).get(today_str) or {}
+            today_preds = day_obj.get("predictions") or {}
+            today_custom_deep = day_obj.get("custom_deep") or {}
         except Exception as exc:
             logger.warning("Failed to load morning AI predictions: %s", exc)
 
     is_premarket = (now_myt.weekday() < 5 and now_myt.hour < 9) or (
         now_myt.weekday() < 5 and now_myt.hour < 12 and len(today_preds) == 0
+    )
+    need_custom_deep = bool(custom_syms) and (
+        is_premarket or (now_myt.weekday() < 5 and now_myt.hour < 12 and any(s not in today_custom_deep for s in custom_syms))
     )
     ai_scores: dict[str, dict[str, Any]] = {}
     if is_premarket:
@@ -415,6 +429,13 @@ def main() -> None:
                 "score": 0.0,
                 "reason": "",
             }
+
+    # Deep news-driven analysis specifically for user custom watchlist stocks (including sustained days)
+    if need_custom_deep:
+        custom_cand_map = {sym: candidate_news_map[sym] for sym in custom_syms if sym in candidate_news_map}
+        fresh_deep = backend.deep_analyze_custom_stocks_with_gemini(custom_cand_map, news_ctx)
+        for sym, d_val in fresh_deep.items():
+            today_custom_deep[sym] = d_val
 
     for sym, info_obj in candidate_news_map.items():
         try:
@@ -458,6 +479,16 @@ def main() -> None:
                 item["signals"]["today_prob_up"] = float(ai.get("today_prob_up", item["signals"].get("prob_up_1d", 50.0)))
                 item["signals"]["today_exp_ret"] = float(ai.get("today_exp_ret", item["signals"].get("expected_return_1d", 0.0)))
                 item["signals"]["today_ai"] = True
+                if sym in today_custom_deep:
+                    cd = today_custom_deep[sym]
+                    item["signals"]["today_dir"] = str(cd.get("today_dir", item["signals"]["today_dir"]))
+                    item["signals"]["today_prob_up"] = float(cd.get("today_prob_up", item["signals"]["today_prob_up"]))
+                    item["signals"]["today_exp_ret"] = float(cd.get("today_exp_ret", item["signals"]["today_exp_ret"]))
+                    item["signals"]["sustain_dir"] = cd.get("sustain_dir", "涨")
+                    item["signals"]["sustain_days"] = int(cd.get("sustain_days", 3))
+                    item["signals"]["sustain_exp_ret"] = float(cd.get("sustain_exp_ret", 0.0))
+                    item["signals"]["custom_action"] = cd.get("action", "继续持有")
+                    item["signals"]["deep_summary"] = cd.get("deep_summary", "")
                 prob_delta = new_p7 - old_p7
                 act_bull_delta = 15.0 if ai_act == "BUY" else (-25.0 if ai_act == "SELL" else 0.0)
                 act_bear_delta = 18.0 if ai_act == "SELL" else (-15.0 if ai_act == "BUY" else 0.0)
@@ -562,9 +593,30 @@ def main() -> None:
         journal_resp = backend.get_journal()
         journal_data = journal_resp.get_json()
 
+    # Ensure every custom stock has a deep-analysis record (quant/news fallback if AI unavailable)
+    for sym in custom_syms:
+        if sym not in today_custom_deep and sym in results_map:
+            it = results_map[sym]
+            sg = it.get("signals") or {}
+            ns = it.get("news_sentiment") or {}
+            t_dir = str(sg.get("today_dir", "UP"))
+            s_dir = "涨" if float(sg.get("expected_return_7d", 0.0)) >= 0 else "跌"
+            s_days = max(1, min(7, int(sg.get("predicted_up_days", 3))))
+            s_ret = round(float(sg.get("expected_return_7d", 0.0)), 2)
+            today_custom_deep[sym] = {
+                "today_dir": t_dir,
+                "today_prob_up": float(sg.get("today_prob_up", 50.0)),
+                "today_exp_ret": float(sg.get("today_exp_ret", 0.0)),
+                "sustain_dir": s_dir,
+                "sustain_days": s_days,
+                "sustain_exp_ret": s_ret,
+                "action": "继续持有" if s_dir == "涨" else "观望",
+                "deep_summary": f"马股宏观{news_ctx.get('macro_label', '中性')}，个股新闻{ns.get('label', '中性')}，量化模型预计{s_dir}势维持约{s_days}个交易日。",
+            }
+
     # Update global & per-stock pre-market AI accuracy ledger ONLY for Top 10 Bull/Bear + custom lists
     tracked_syms = {s["symbol"] for s in top_bullish} | {s["symbol"] for s in top_bearish} | set(custom_syms)
-    ai_accuracy_data = _update_ai_accuracy_ledger(results_map, tracked_syms, is_premarket)
+    ai_accuracy_data = _update_ai_accuracy_ledger(results_map, tracked_syms, is_premarket, custom_deep=today_custom_deep)
 
     # Build chart details for ^KLSE + Top 10 Bullish + Top 10 Bearish + Journal symbols + Top 120 scored stocks
     detail_symbols: list[str] = []
@@ -632,6 +684,7 @@ def main() -> None:
             "headlines": news_ctx["headlines"][:6],
         },
         "custom_watchlist": custom_entries,
+        "custom_deep": today_custom_deep,
         "ai_accuracy": ai_accuracy_data,
         "gh_sync_token": os.environ.get("GH_SYNC_PAT", "").strip(),
         "stocks": all_results,

@@ -432,6 +432,123 @@ def batch_analyze_news_with_gemini(
     return {}
 
 
+def deep_analyze_custom_stocks_with_gemini(
+    custom_items: dict[str, dict[str, Any]],
+    macro_news_ctx: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """Deeply analyze user custom stocks using Bursa macro news, company headlines, and quant setup,
+    including how many trading days the up/down move is expected to sustain."""
+    api_key = os.environ.get("GEMINI_API_KEY", "") or GEMINI_API_KEY
+    if not api_key or not custom_items:
+        return {}
+
+    macro_titles = [h.get("title", "") for h in (macro_news_ctx.get("headlines") or [])[:8] if h.get("title")]
+    macro_block = (
+        f"Bursa Macro Sentiment: {macro_news_ctx.get('macro_label', '中性')} "
+        f"({macro_news_ctx.get('macro_score_100', 0)})\n"
+        "Macro Market Headlines:\n- " + "\n- ".join(macro_titles)
+        if macro_titles
+        else "Macro Market Headlines: None available"
+    )
+
+    stock_blocks: list[str] = []
+    for sym, info in custom_items.items():
+        titles = [h["title"] for h in (info.get("headlines") or [])[:6]]
+        q = info.get("quant") or {}
+        q_str = (
+            f"price={q.get('price', '--')}, today={q.get('change_pct', '--')}%, "
+            f"vol_ratio={q.get('volume_ratio', '--')}x, ret5d={q.get('ret_5d', '--')}%, "
+            f"ret20d={q.get('ret_20d', '--')}%, rsi14={q.get('rsi_14', '--')}, "
+            f"quant_prob_up_7d={q.get('prob_up_7d', '--')}%, quant_exp_ret_7d={q.get('exp_ret_7d', '--')}%, "
+            f"bt_win={q.get('bt_win_rate', '--')}%, quant_days={q.get('predicted_up_days', '--')}d"
+        )
+        news_str = " | ".join(titles) if titles else "No recent company-specific headlines"
+        stock_blocks.append(f"- {sym} ({info.get('name', sym)}) [{q_str}]\n  Company News: {news_str}")
+
+    prompt = (
+        "You are a senior Bursa Malaysia equity strategist. Perform a DEEP analysis on each user-tracked stock below, "
+        "combining the macro Bursa market news, the stock's specific news headlines, and its quantitative technical trend.\n"
+        "Do NOT only predict today's direction — explicitly determine how many trading days (1 to 10) the up or down move "
+        "is expected to sustain based on the news catalysts and market environment.\n\n"
+        f"{macro_block}\n\n"
+        "User Watchlist Stocks:\n" + "\n".join(stock_blocks) + "\n\n"
+        "Return ONLY valid JSON mapping each symbol to an object with:\n"
+        '  "today_dir": "UP" | "DOWN" (pre-market/today direction);\n'
+        '  "today_prob_up": number (10.0 to 90.0, probability % today closes higher);\n'
+        '  "today_exp_ret": number (-8.0 to +8.0, expected % move today);\n'
+        '  "sustain_dir": "涨" | "跌" (primary multi-day trend direction driven by news & setup);\n'
+        '  "sustain_days": integer (1 to 10, how many trading days this up/down move is expected to last);\n'
+        '  "sustain_exp_ret": number (-25.0 to +30.0, expected cumulative % move over sustain_days);\n'
+        '  "action": "加仓/买入" | "继续持有" | "逢高减仓" | "观望";\n'
+        '  "deep_summary": concise Chinese analysis (<= 70 chars) citing the key market/company news reason and why the move lasts sustain_days days.\n'
+    )
+
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.15,
+            "responseMimeType": "application/json",
+        },
+    }
+
+    for model_name in ("gemini-4-hydrogen", "gemini-3.5-flash-lite"):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+        try:
+            resp = None
+            for attempt, delay in enumerate((3, 6, 0), start=1):
+                resp = _http_session.post(url, json=payload, timeout=90)
+                if resp.status_code not in (429, 500, 502, 503, 504):
+                    break
+                if delay > 0:
+                    logger.warning("Gemini deep custom (%s) HTTP %s (attempt %d/3), retrying in %ds...", model_name, resp.status_code, attempt, delay)
+                    time.sleep(delay)
+            if resp is None or resp.status_code != 200:
+                continue
+            data = resp.json()
+            text = (
+                data.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])[0]
+                .get("text", "")
+            )
+            if not text:
+                continue
+            parsed = json.loads(text)
+            out: dict[str, dict[str, Any]] = {}
+            if isinstance(parsed, dict):
+                for sym, val in parsed.items():
+                    if not isinstance(val, dict):
+                        continue
+                    t_prob = round(max(10.0, min(90.0, float(val.get("today_prob_up", 50.0)))), 1)
+                    t_dir = str(val.get("today_dir", "UP" if t_prob >= 50.0 else "DOWN")).strip().upper()
+                    if t_dir not in ("UP", "DOWN"):
+                        t_dir = "UP" if t_prob >= 50.0 else "DOWN"
+                    t_ret = round(max(-8.0, min(8.0, float(val.get("today_exp_ret", 0.5 if t_dir == "UP" else -0.5)))), 2)
+                    s_dir = str(val.get("sustain_dir", "涨" if t_dir == "UP" else "跌")).strip()
+                    if s_dir not in ("涨", "跌"):
+                        s_dir = "涨" if t_dir == "UP" else "跌"
+                    s_days = max(1, min(10, int(round(float(val.get("sustain_days", 3))))))
+                    s_ret = round(max(-25.0, min(30.0, float(val.get("sustain_exp_ret", 2.0 if s_dir == "涨" else -2.0)))), 2)
+                    act = str(val.get("action", "继续持有" if s_dir == "涨" else "观望")).strip()
+                    out[sym] = {
+                        "today_dir": t_dir,
+                        "today_prob_up": t_prob,
+                        "today_exp_ret": t_ret,
+                        "sustain_dir": s_dir,
+                        "sustain_days": s_days,
+                        "sustain_exp_ret": s_ret,
+                        "action": act[:12],
+                        "deep_summary": str(val.get("deep_summary", ""))[:100],
+                        "model": model_name,
+                    }
+            if out:
+                logger.info("Gemini AI (%s) deep custom analysis succeeded for %d user stocks.", model_name, len(out))
+                return out
+        except Exception as exc:
+            logger.warning("Gemini deep custom analysis (%s) failed: %s", model_name, exc)
+    return {}
+
+
 def normalize_symbol(raw_symbol: str) -> str:
     """Normalize user-entered Bursa Malaysia ticker symbol."""
     sym = raw_symbol.strip().upper()
