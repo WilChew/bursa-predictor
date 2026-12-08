@@ -370,12 +370,16 @@ def batch_analyze_news_with_gemini(
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
         try:
             resp = _http_session.post(url, json=payload, timeout=45)
-            if resp.status_code == 404:
-                logger.warning("Gemini model %s returned 404, trying fallback...", model_name)
+            if resp.status_code in (429, 500, 502, 503, 504):
+                logger.warning("Gemini model %s returned HTTP %s, retrying once...", model_name, resp.status_code)
+                time.sleep(2)
+                resp = _http_session.post(url, json=payload, timeout=45)
+            if resp.status_code == 404 or resp.status_code in (429, 500, 502, 503, 504):
+                logger.warning("Gemini model %s unavailable (HTTP %s), trying fallback...", model_name, resp.status_code)
                 continue
             if resp.status_code != 200:
                 logger.warning("Gemini API (%s) HTTP %s: %s", model_name, resp.status_code, resp.text[:200])
-                return {}
+                continue
             data = resp.json()
             text = (
                 data.get("candidates", [{}])[0]
