@@ -366,19 +366,20 @@ def batch_analyze_news_with_gemini(
         },
     }
 
-    for model_name in ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite"):
+    for model_name in ("gemini-3.5-flash-lite",):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
         try:
-            resp = _http_session.post(url, json=payload, timeout=45)
-            if resp.status_code in (429, 500, 502, 503, 504):
-                logger.warning("Gemini model %s returned HTTP %s, retrying once...", model_name, resp.status_code)
-                time.sleep(2)
-                resp = _http_session.post(url, json=payload, timeout=45)
-            if resp.status_code == 404 or resp.status_code in (429, 500, 502, 503, 504):
-                logger.warning("Gemini model %s unavailable (HTTP %s), trying fallback...", model_name, resp.status_code)
-                continue
-            if resp.status_code != 200:
-                logger.warning("Gemini API (%s) HTTP %s: %s", model_name, resp.status_code, resp.text[:200])
+            resp = None
+            for attempt, delay in enumerate((3, 6, 0), start=1):
+                resp = _http_session.post(url, json=payload, timeout=60)
+                if resp.status_code not in (429, 500, 502, 503, 504):
+                    break
+                if delay > 0:
+                    logger.warning("Gemini model %s returned HTTP %s (attempt %d/3), retrying in %ds...", model_name, resp.status_code, attempt, delay)
+                    time.sleep(delay)
+            if resp is None or resp.status_code != 200:
+                code = resp.status_code if resp is not None else "None"
+                logger.warning("Gemini API (%s) failed with HTTP %s.", model_name, code)
                 continue
             data = resp.json()
             text = (
