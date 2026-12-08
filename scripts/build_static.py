@@ -347,34 +347,39 @@ def main() -> None:
             except Exception:
                 pass
 
-    # Step 2: AI ONLY runs pre-market (< 09:00 MYT); intraday/post-close hourly updates reuse locked morning predictions
+    # Step 2: AI runs pre-market (< 09:00 MYT) OR once in the morning (< 12:00 MYT) if today has no locked predictions yet
     now_myt = datetime.now(backend.MYT)
-    is_premarket = (now_myt.weekday() < 5 and now_myt.hour < 9)
+    today_str = now_myt.strftime("%Y-%m-%d")
+    ledger_path = os.path.join(ROOT_DIR, "ai_accuracy_ledger.json")
+    today_preds: dict[str, Any] = {}
+    if os.path.exists(ledger_path):
+        try:
+            with open(ledger_path, "r", encoding="utf-8") as lf:
+                l_data = json.load(lf)
+            today_preds = (l_data.get("daily") or {}).get(today_str, {}).get("predictions") or {}
+        except Exception as exc:
+            logger.warning("Failed to load morning AI predictions: %s", exc)
+
+    is_premarket = (now_myt.weekday() < 5 and now_myt.hour < 9) or (
+        now_myt.weekday() < 5 and now_myt.hour < 12 and len(today_preds) == 0
+    )
     ai_scores: dict[str, dict[str, Any]] = {}
     if is_premarket:
         ai_scores = backend.batch_analyze_news_with_gemini(candidate_news_map)
     else:
-        logger.info("Non-premarket run (%s MYT): skipping Gemini AI call and reusing morning ledger if present.", now_myt.strftime("%H:%M"))
-        ledger_path = os.path.join(ROOT_DIR, "ai_accuracy_ledger.json")
-        if os.path.exists(ledger_path):
-            try:
-                with open(ledger_path, "r", encoding="utf-8") as lf:
-                    l_data = json.load(lf)
-                today_preds = (l_data.get("daily") or {}).get(now_myt.strftime("%Y-%m-%d"), {}).get("predictions") or {}
-                for sym, p_rec in today_preds.items():
-                    ai_scores[sym] = {
-                        "action": p_rec.get("ai_action", "HOLD"),
-                        "prob_up_7d": p_rec.get("prob_up_7d", 50.0),
-                        "expected_return_7d": p_rec.get("expected_return_7d", 0.0),
-                        "predicted_up_days": p_rec.get("predicted_up_days", 4),
-                        "today_dir": p_rec.get("ai_dir", "UP"),
-                        "today_prob_up": p_rec.get("today_prob_up", 50.0),
-                        "today_exp_ret": p_rec.get("today_exp_ret", 0.0),
-                        "score": 0.0,
-                        "reason": "",
-                    }
-            except Exception as exc:
-                logger.warning("Failed to load morning AI predictions: %s", exc)
+        logger.info("Non-premarket run (%s MYT): skipping Gemini AI call and reusing morning ledger (%d locked).", now_myt.strftime("%H:%M"), len(today_preds))
+        for sym, p_rec in today_preds.items():
+            ai_scores[sym] = {
+                "action": p_rec.get("ai_action", "HOLD"),
+                "prob_up_7d": p_rec.get("prob_up_7d", 50.0),
+                "expected_return_7d": p_rec.get("expected_return_7d", 0.0),
+                "predicted_up_days": p_rec.get("predicted_up_days", 4),
+                "today_dir": p_rec.get("ai_dir", "UP"),
+                "today_prob_up": p_rec.get("today_prob_up", 50.0),
+                "today_exp_ret": p_rec.get("today_exp_ret", 0.0),
+                "score": 0.0,
+                "reason": "",
+            }
 
     for sym, info_obj in candidate_news_map.items():
         try:
