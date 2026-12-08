@@ -171,12 +171,47 @@ def main() -> None:
 
     logger.info("Fetching full Bursa Malaysia universe...")
     universe = backend.get_bursa_universe(force=True)
+
+    # Always scan all user custom watchlist symbols & open journal symbols even if today's intraday volume is 0
+    must_scan_syms: set[str] = set()
+    for cw_path in [os.path.join(ROOT_DIR, "custom_watchlist.json")]:
+        if os.path.exists(cw_path):
+            try:
+                for x in json.load(open(cw_path, "r", encoding="utf-8")):
+                    raw_s = x.get("symbol", "") if isinstance(x, dict) else str(x)
+                    if str(raw_s).strip():
+                        must_scan_syms.add(backend.normalize_symbol(str(raw_s)))
+            except Exception:
+                pass
+    cw_dir = os.path.join(ROOT_DIR, "custom_lists")
+    if os.path.isdir(cw_dir):
+        for fname in sorted(os.listdir(cw_dir)):
+            if fname.endswith(".json"):
+                try:
+                    for x in json.load(open(os.path.join(cw_dir, fname), "r", encoding="utf-8")):
+                        raw_s = x.get("symbol", "") if isinstance(x, dict) else str(x)
+                        if str(raw_s).strip():
+                            must_scan_syms.add(backend.normalize_symbol(str(raw_s)))
+                except Exception:
+                    pass
+    journal_path = os.path.join(ROOT_DIR, "trade_journal.json")
+    if os.path.exists(journal_path):
+        try:
+            for r in json.load(open(journal_path, "r", encoding="utf-8")):
+                if isinstance(r, dict) and r.get("symbol") and r.get("status") == "HOLDING":
+                    must_scan_syms.add(backend.normalize_symbol(str(r["symbol"])))
+        except Exception:
+            pass
+
     active_syms = [
         item["symbol"]
         for item in universe
-        if item["symbol"] == "^KLSE" or item.get("klse_vol", 0) > 0
+        if item["symbol"] == "^KLSE" or item.get("klse_vol", 0) > 0 or item["symbol"] in must_scan_syms
     ]
-    logger.info("Active Bursa instruments to scan: %d (universe: %d)", len(active_syms), len(universe))
+    for sym in sorted(must_scan_syms):
+        if sym and sym not in active_syms:
+            active_syms.append(sym)
+    logger.info("Active Bursa instruments to scan: %d (universe: %d, forced custom/holding: %d)", len(active_syms), len(universe), len(must_scan_syms))
 
     # Pre-warm macro news cache
     news_ctx = backend.get_market_news_context(force=True)

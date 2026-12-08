@@ -1759,8 +1759,14 @@
       } else {
         wl.forEach((entry, idx) => {
           const sym = entry.symbol;
-          const s = stockMap.get(sym);
-          if (!s) return;
+          const s = stockMap.get(sym) || {
+            symbol: sym,
+            name: "暂无今日成交",
+            price: entry.buy_price > 0 ? entry.buy_price : 0,
+            currency: "MYR",
+            change_pct: 0,
+            signals: {},
+          };
           const sig = s.signals || {};
           const srvDay = (b.ai_accuracy && b.ai_accuracy.daily && b.ai_accuracy.daily[todayKey]) || {};
           const srvRec = (srvDay.predictions && srvDay.predictions[sym]) || null;
