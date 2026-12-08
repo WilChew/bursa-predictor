@@ -90,7 +90,7 @@
           "prob_up_7d": 74.6,
           "expected_return_7d": 2.79,
           "predicted_up_days": 4,
-          "actual_chg_pct": 0.74,
+          "actual_chg_pct": 1.04,
           "status": "PENDING"
         },
         "5302.KL": {
@@ -244,7 +244,7 @@
           "prob_up_7d": 66.1,
           "expected_return_7d": 2.89,
           "predicted_up_days": 3,
-          "actual_chg_pct": -0.36,
+          "actual_chg_pct": -0.72,
           "status": "PENDING"
         }
       }
