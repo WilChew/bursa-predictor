@@ -366,12 +366,12 @@ def batch_analyze_news_with_gemini(
         },
     }
 
-    for model_name in ("gemini-3.5-flash-lite",):
+    for model_name in ("gemini-4-hydrogen", "gemini-3.5-flash-lite"):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
         try:
             resp = None
             for attempt, delay in enumerate((3, 6, 0), start=1):
-                resp = _http_session.post(url, json=payload, timeout=60)
+                resp = _http_session.post(url, json=payload, timeout=90)
                 if resp.status_code not in (429, 500, 502, 503, 504):
                     break
                 if delay > 0:
