@@ -3,12 +3,251 @@
     "total": 0,
     "correct": 0,
     "wrong": 0,
-    "pending": 0,
+    "pending": 21,
     "accuracy_pct": 0.0
   },
   "archived_summary": {
     "correct": 0,
     "wrong": 0
   },
-  "daily": {}
+  "daily": {
+    "2026-12-08": {
+      "settled": false,
+      "correct": 0,
+      "wrong": 0,
+      "predictions": {
+        "6599.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 55.0,
+          "today_exp_ret": 0.5,
+          "ai_action": "BUY",
+          "prob_up_7d": 62.8,
+          "expected_return_7d": 2.34,
+          "predicted_up_days": 3,
+          "actual_chg_pct": 0.0,
+          "status": "PENDING"
+        },
+        "7035.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 30.0,
+          "today_exp_ret": -1.0,
+          "ai_action": "SELL",
+          "prob_up_7d": 19.2,
+          "expected_return_7d": -4.28,
+          "predicted_up_days": 2,
+          "actual_chg_pct": 0.0,
+          "status": "PENDING"
+        },
+        "7103.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 65.0,
+          "today_exp_ret": 1.2,
+          "ai_action": "BUY",
+          "prob_up_7d": 56.8,
+          "expected_return_7d": 1.29,
+          "predicted_up_days": 3,
+          "actual_chg_pct": 2.36,
+          "status": "PENDING"
+        },
+        "7105.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 40.0,
+          "today_exp_ret": -0.3,
+          "ai_action": "SELL",
+          "prob_up_7d": 13.4,
+          "expected_return_7d": -2.16,
+          "predicted_up_days": 2,
+          "actual_chg_pct": -0.46,
+          "status": "PENDING"
+        },
+        "3298.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 30.0,
+          "today_exp_ret": -1.2,
+          "ai_action": "SELL",
+          "prob_up_7d": 18.8,
+          "expected_return_7d": -3.91,
+          "predicted_up_days": 2,
+          "actual_chg_pct": -1.07,
+          "status": "PENDING"
+        },
+        "3794.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 35.0,
+          "today_exp_ret": -0.5,
+          "ai_action": "SELL",
+          "prob_up_7d": 19.1,
+          "expected_return_7d": -5.07,
+          "predicted_up_days": 2,
+          "actual_chg_pct": -0.43,
+          "status": "PENDING"
+        },
+        "3816.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 65.0,
+          "today_exp_ret": 0.8,
+          "ai_action": "BUY",
+          "prob_up_7d": 70.4,
+          "expected_return_7d": 4.28,
+          "predicted_up_days": 4,
+          "actual_chg_pct": 0.73,
+          "status": "PENDING"
+        },
+        "5108.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 60.0,
+          "today_exp_ret": 0.6,
+          "ai_action": "BUY",
+          "prob_up_7d": 78.0,
+          "expected_return_7d": 4.03,
+          "predicted_up_days": 4,
+          "actual_chg_pct": 0.0,
+          "status": "PENDING"
+        },
+        "5102.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 58.0,
+          "today_exp_ret": 0.5,
+          "ai_action": "BUY",
+          "prob_up_7d": 70.2,
+          "expected_return_7d": 4.99,
+          "predicted_up_days": 4,
+          "actual_chg_pct": 0.57,
+          "status": "PENDING"
+        },
+        "0225.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 38.0,
+          "today_exp_ret": -0.8,
+          "ai_action": "SELL",
+          "prob_up_7d": 27.7,
+          "expected_return_7d": -7.5,
+          "predicted_up_days": 2,
+          "actual_chg_pct": -1.4,
+          "status": "PENDING"
+        },
+        "7235.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 55.0,
+          "today_exp_ret": 0.4,
+          "ai_action": "BUY",
+          "prob_up_7d": 63.7,
+          "expected_return_7d": 3.03,
+          "predicted_up_days": 4,
+          "actual_chg_pct": 0.53,
+          "status": "PENDING"
+        },
+        "3034.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 40.0,
+          "today_exp_ret": -0.5,
+          "ai_action": "SELL",
+          "prob_up_7d": 26.9,
+          "expected_return_7d": -3.68,
+          "predicted_up_days": 2,
+          "actual_chg_pct": 0.0,
+          "status": "PENDING"
+        },
+        "0372.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 30.0,
+          "today_exp_ret": -1.5,
+          "ai_action": "SELL",
+          "prob_up_7d": 22.0,
+          "expected_return_7d": -8.35,
+          "predicted_up_days": 2,
+          "actual_chg_pct": -1.33,
+          "status": "PENDING"
+        },
+        "5326.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 42.0,
+          "today_exp_ret": -0.8,
+          "ai_action": "SELL",
+          "prob_up_7d": 61.3,
+          "expected_return_7d": 2.14,
+          "predicted_up_days": 4,
+          "actual_chg_pct": -1.2,
+          "status": "PENDING"
+        },
+        "2593.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 48.0,
+          "today_exp_ret": -0.1,
+          "ai_action": "BUY",
+          "prob_up_7d": 70.7,
+          "expected_return_7d": 1.52,
+          "predicted_up_days": 6,
+          "actual_chg_pct": 0.0,
+          "status": "PENDING"
+        },
+        "5077.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 48.0,
+          "today_exp_ret": -0.1,
+          "ai_action": "BUY",
+          "prob_up_7d": 76.6,
+          "expected_return_7d": 4.62,
+          "predicted_up_days": 5,
+          "actual_chg_pct": 0.0,
+          "status": "PENDING"
+        },
+        "0286.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 45.0,
+          "today_exp_ret": -0.2,
+          "ai_action": "SELL",
+          "prob_up_7d": 18.8,
+          "expected_return_7d": -3.33,
+          "predicted_up_days": 2,
+          "actual_chg_pct": 0.0,
+          "status": "PENDING"
+        },
+        "3379.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 55.0,
+          "today_exp_ret": 0.4,
+          "ai_action": "BUY",
+          "prob_up_7d": 72.4,
+          "expected_return_7d": 2.0,
+          "predicted_up_days": 4,
+          "actual_chg_pct": 0.55,
+          "status": "PENDING"
+        },
+        "0321.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 56.0,
+          "today_exp_ret": 0.4,
+          "ai_action": "BUY",
+          "prob_up_7d": 74.9,
+          "expected_return_7d": 1.73,
+          "predicted_up_days": 4,
+          "actual_chg_pct": 0.59,
+          "status": "PENDING"
+        },
+        "4863.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 40.0,
+          "today_exp_ret": -0.6,
+          "ai_action": "SELL",
+          "prob_up_7d": 25.2,
+          "expected_return_7d": -2.79,
+          "predicted_up_days": 2,
+          "actual_chg_pct": -0.96,
+          "status": "PENDING"
+        },
+        "0208.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 35.0,
+          "today_exp_ret": -0.5,
+          "ai_action": "SELL",
+          "prob_up_7d": 26.9,
+          "expected_return_7d": -6.21,
+          "predicted_up_days": 2,
+          "actual_chg_pct": -0.46,
+          "status": "PENDING"
+        }
+      }
+    }
+  }
 }
