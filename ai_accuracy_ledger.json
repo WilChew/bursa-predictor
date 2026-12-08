@@ -46,7 +46,7 @@
           "prob_up_7d": 56.8,
           "expected_return_7d": 1.29,
           "predicted_up_days": 3,
-          "actual_chg_pct": -0.26,
+          "actual_chg_pct": 0.26,
           "status": "PENDING"
         },
         "7105.KL": {
@@ -79,7 +79,7 @@
           "prob_up_7d": 19.1,
           "expected_return_7d": -5.07,
           "predicted_up_days": 2,
-          "actual_chg_pct": -0.22,
+          "actual_chg_pct": -0.65,
           "status": "PENDING"
         },
         "3816.KL": {
@@ -112,7 +112,7 @@
           "prob_up_7d": 70.2,
           "expected_return_7d": 4.99,
           "predicted_up_days": 4,
-          "actual_chg_pct": 0.57,
+          "actual_chg_pct": 1.15,
           "status": "PENDING"
         },
         "0225.KL": {
@@ -233,7 +233,7 @@
           "prob_up_7d": 25.2,
           "expected_return_7d": -2.79,
           "predicted_up_days": 2,
-          "actual_chg_pct": -2.89,
+          "actual_chg_pct": -2.61,
           "status": "PENDING"
         },
         "0208.KL": {
@@ -246,6 +246,41 @@
           "predicted_up_days": 2,
           "actual_chg_pct": 1.38,
           "status": "PENDING"
+        }
+      },
+      "custom_deep": {
+        "5041.KL": {
+          "today_dir": "DOWN",
+          "today_prob_up": 22.0,
+          "today_exp_ret": -0.8,
+          "sustain_dir": "跌",
+          "sustain_days": 5,
+          "sustain_exp_ret": -4.6,
+          "action": "观望",
+          "deep_summary": "大盘偏空且RSI处24超卖，巨额买水协议利好消化，短期弱势震荡5天。",
+          "model": "gemini-3.5-flash-lite"
+        },
+        "5326.KL": {
+          "today_dir": "DOWN",
+          "today_prob_up": 45.0,
+          "today_exp_ret": -0.5,
+          "sustain_dir": "涨",
+          "sustain_days": 4,
+          "sustain_exp_ret": 1.5,
+          "action": "继续持有",
+          "deep_summary": "受益消费股热度及IPO利好情绪支撑，技术面量比放大，看好4天续涨。",
+          "model": "gemini-3.5-flash-lite"
+        },
+        "7103.KL": {
+          "today_dir": "UP",
+          "today_prob_up": 59.0,
+          "today_exp_ret": 0.4,
+          "sustain_dir": "涨",
+          "sustain_days": 4,
+          "sustain_exp_ret": 1.8,
+          "action": "继续持有",
+          "deep_summary": "业绩创新高与红股红利提振，动能良好，预计涨势可维持4天。",
+          "model": "gemini-3.5-flash-lite"
         }
       }
     }
