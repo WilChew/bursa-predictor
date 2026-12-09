@@ -103,12 +103,28 @@ def _update_ai_accuracy_ledger(
             else:
                 preds[sym]["actual_chg_pct"] = float(item.get("change_pct", 0.0))
 
-    if now_myt.weekday() < 5 and custom_deep:
+    if now_myt.weekday() < 5 and not is_after_close and custom_deep:
         day_entry = daily.setdefault(today_str, {"settled": False, "correct": 0, "wrong": 0, "predictions": {}})
+        preds = day_entry.setdefault("predictions", {})
         c_deep_map = day_entry.setdefault("custom_deep", {})
         for sym, d_val in custom_deep.items():
             if sym not in c_deep_map:
                 c_deep_map[sym] = d_val
+            # Ensure every custom stock is also tracked in daily predictions so none are skipped
+            if sym not in preds and sym in results_map:
+                item = results_map[sym]
+                sig = item.get("signals") or {}
+                preds[sym] = {
+                    "ai_dir": str(d_val.get("today_dir", sig.get("today_dir", "UP"))),
+                    "today_prob_up": float(d_val.get("today_prob_up", sig.get("today_prob_up", 50.0))),
+                    "today_exp_ret": float(d_val.get("today_exp_ret", sig.get("today_exp_ret", 0.0))),
+                    "ai_action": str(sig.get("ai_action", "HOLD")),
+                    "prob_up_7d": float(sig.get("prob_up_7d", 50.0)),
+                    "expected_return_7d": float(sig.get("expected_return_7d", 0.0)),
+                    "predicted_up_days": int(d_val.get("sustain_days", sig.get("predicted_up_days", 4))),
+                    "actual_chg_pct": float(item.get("change_pct", 0.0)),
+                    "status": "PENDING",
+                }
 
     # Settle previous days or today after 17:00 MYT close
     for d_str in sorted(daily.keys()):
@@ -407,10 +423,10 @@ def main() -> None:
             logger.warning("Failed to load morning AI predictions: %s", exc)
 
     is_premarket = (now_myt.weekday() < 5 and now_myt.hour < 9) or (
-        now_myt.weekday() < 5 and now_myt.hour < 12 and len(today_preds) == 0
+        now_myt.weekday() < 5 and now_myt.hour < 17 and len(today_preds) == 0
     )
     need_custom_deep = bool(custom_syms) and (
-        is_premarket or (now_myt.weekday() < 5 and now_myt.hour < 12 and any(s not in today_custom_deep for s in custom_syms))
+        is_premarket or (now_myt.weekday() < 5 and now_myt.hour < 17 and any(s not in today_custom_deep for s in custom_syms))
     )
     ai_scores: dict[str, dict[str, Any]] = {}
     if is_premarket:

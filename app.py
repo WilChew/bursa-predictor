@@ -469,7 +469,8 @@ def deep_analyze_custom_stocks_with_gemini(
         "You are a senior Bursa Malaysia equity strategist. Perform a DEEP analysis on each user-tracked stock below, "
         "combining the macro Bursa market news, the stock's specific news headlines, and its quantitative technical trend.\n"
         "Do NOT only predict today's direction — explicitly determine how many trading days (1 to 10) the up or down move "
-        "is expected to sustain based on the news catalysts and market environment.\n\n"
+        "is expected to sustain based on the news catalysts and market environment.\n"
+        "Important consistency rule: today_dir MUST match sustain_dir (if sustain_dir is \"涨\", today_dir MUST be \"UP\" and sustain_exp_ret > 0; if sustain_dir is \"跌\", today_dir MUST be \"DOWN\" and sustain_exp_ret < 0).\n\n"
         f"{macro_block}\n\n"
         "User Watchlist Stocks:\n" + "\n".join(stock_blocks) + "\n\n"
         "Return ONLY valid JSON mapping each symbol to an object with:\n"
@@ -524,11 +525,18 @@ def deep_analyze_custom_stocks_with_gemini(
                     if t_dir not in ("UP", "DOWN"):
                         t_dir = "UP" if t_prob >= 50.0 else "DOWN"
                     t_ret = round(max(-8.0, min(8.0, float(val.get("today_exp_ret", 0.5 if t_dir == "UP" else -0.5)))), 2)
-                    s_dir = str(val.get("sustain_dir", "涨" if t_dir == "UP" else "跌")).strip()
-                    if s_dir not in ("涨", "跌"):
-                        s_dir = "涨" if t_dir == "UP" else "跌"
+                    if t_dir == "UP" and t_ret < 0:
+                        t_ret = abs(t_ret)
+                    elif t_dir == "DOWN" and t_ret > 0:
+                        t_ret = -abs(t_ret)
+                    # Keep multi-day sustain_dir strictly aligned with today_dir so UI never contradicts itself
+                    s_dir = "涨" if t_dir == "UP" else "跌"
                     s_days = max(1, min(10, int(round(float(val.get("sustain_days", 3))))))
                     s_ret = round(max(-25.0, min(30.0, float(val.get("sustain_exp_ret", 2.0 if s_dir == "涨" else -2.0)))), 2)
+                    if s_dir == "涨" and s_ret <= 0:
+                        s_ret = round(max(1.0, abs(s_ret)), 2)
+                    elif s_dir == "跌" and s_ret >= 0:
+                        s_ret = round(-max(1.0, abs(s_ret)), 2)
                     act = str(val.get("action", "继续持有" if s_dir == "涨" else "观望")).strip()
                     out[sym] = {
                         "today_dir": t_dir,
