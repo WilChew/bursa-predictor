@@ -616,9 +616,10 @@ def main() -> None:
             sg = it.get("signals") or {}
             ns = it.get("news_sentiment") or {}
             t_dir = str(sg.get("today_dir", "UP"))
-            s_dir = "涨" if float(sg.get("expected_return_7d", 0.0)) >= 0 else "跌"
+            s_dir = "涨" if t_dir == "UP" else "跌"
             s_days = max(1, min(7, int(sg.get("predicted_up_days", 3))))
-            s_ret = round(float(sg.get("expected_return_7d", 0.0)), 2)
+            raw_ret = float(sg.get("expected_return_7d", 0.0))
+            s_ret = round(max(1.0, abs(raw_ret)) if s_dir == "涨" else -max(1.0, abs(raw_ret)), 2)
             today_custom_deep[sym] = {
                 "today_dir": t_dir,
                 "today_prob_up": float(sg.get("today_prob_up", 50.0)),

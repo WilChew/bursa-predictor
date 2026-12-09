@@ -1797,10 +1797,12 @@
             : `<span class="chg-badge chg-down">AI 看跌 (${(100 - probUp).toFixed(1)}%)</span>`;
           const expTxt = `预期今日 ${expRet > 0 ? "+" : ""}${expRet}%${statusTag}`;
           const deep = (b.custom_deep && b.custom_deep[sym]) || (srvDay.custom_deep && srvDay.custom_deep[sym]) || null;
-          const sDir = (deep && deep.sustain_dir) || sig.sustain_dir || (dir === "UP" ? "涨" : "跌");
+          const sDir = dir === "UP" ? "涨" : "跌";
           const sDays = (deep && deep.sustain_days) || sig.sustain_days || sig.predicted_up_days || 3;
-          const sRet = (deep && deep.sustain_exp_ret !== undefined) ? deep.sustain_exp_ret : (sig.sustain_exp_ret ?? sig.expected_return_7d ?? 0);
-          const sAct = (deep && deep.action) || sig.custom_action || (sDir === "涨" ? "继续持有" : "观望");
+          let sRet = (deep && deep.sustain_exp_ret !== undefined) ? Number(deep.sustain_exp_ret) : Number(sig.sustain_exp_ret ?? sig.expected_return_7d ?? 0);
+          if (sDir === "涨" && sRet <= 0) sRet = Math.max(1.0, Math.abs(sRet));
+          if (sDir === "跌" && sRet >= 0) sRet = -Math.max(1.0, Math.abs(sRet));
+          const sAct = sDir === "涨" ? ((deep && deep.action && deep.action !== "观望") ? deep.action : "继续持有") : ((deep && deep.action && deep.action !== "继续持有" && deep.action !== "加仓/买入") ? deep.action : "观望");
           const sSummary = (deep && deep.deep_summary) || sig.deep_summary || "";
           const sustainCls = sDir === "涨" ? "chg-up" : "chg-down";
           const sustainBadge = `<span class="chg-badge ${sustainCls}" style="font-size:0.68rem;">预计持续${sDir} ${sDays} 天 (${sRet > 0 ? "+" : ""}${sRet}%) · ${sAct}</span>`;
