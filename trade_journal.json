@@ -508,8 +508,8 @@
     "status": "HOLDING",
     "sell_date": null,
     "sell_price": null,
-    "max_price_during_hold": 0.515,
-    "peak_day_actual": 0
+    "max_price_during_hold": 0.52,
+    "peak_day_actual": 1
   },
   {
     "id": "2026-12-10_2593.KL",
