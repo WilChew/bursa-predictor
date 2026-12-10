@@ -745,6 +745,9 @@
             </table>
           </div>
         </div>
+        <div id="modelCalibBanner" class="mono" style="padding:8px 14px;border-top:1px solid var(--border);font-size:0.74rem;color:var(--text-muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+          <span>🧬 预测模型自校准: 加载中...</span>
+        </div>
       </div>
     </section>
 
@@ -1071,6 +1074,25 @@
 
       renderTradeSignals(b.top_bullish || [], b.top_bearish || [], b.generated_at_myt);
       if (b.journal) renderJournal(b.journal.summary, b.journal.records || [], b.journal.daily_stats || [], b.journal.calibration || null);
+      const mcBanner = document.getElementById("modelCalibBanner");
+      if (mcBanner) {
+        const mc = b.model_calibration || {};
+        const p = mc.params || {};
+        const closedCnt = Number(mc.closed_count || 0);
+        const minReq = Number(mc.min_samples_required || 20);
+        const ver = Number(p.version || 1);
+        const bias = Number(p.prob_bias || 0);
+        const dScale = Number(p.drift_scale || 1);
+        const dayOff = Number(p.peak_day_offset || 0);
+        const paramTxt = `v${ver} · 概率偏差 ${bias >= 0 ? "+" : ""}${bias.toFixed(1)}% · 收益缩放 ${dScale.toFixed(2)}x · 天数偏移 ${dayOff >= 0 ? "+" : ""}${dayOff}d`;
+        if (closedCnt < minReq) {
+          mcBanner.innerHTML = `<span>🧬 预测模型自校准: 样本积累中 (${closedCnt} / ${minReq} 笔已平仓后自动启动调参)</span><span>${paramTxt}</span>`;
+        } else if (mc.status === "rolled_back") {
+          mcBanner.innerHTML = `<span style="color:var(--down);">🧬 预测模型自校准: 胜率下滑触发安全回滚</span><span>${paramTxt}</span>`;
+        } else {
+          mcBanner.innerHTML = `<span style="color:var(--up);">🧬 预测模型自校准已启用 (${closedCnt} 笔样本)</span><span>${paramTxt}</span>`;
+        }
+      }
       populateCustomDatalist(b.stocks || []);
       syncCustomDailySim(b);
       renderCustomSim();

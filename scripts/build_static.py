@@ -193,6 +193,9 @@ def main() -> None:
             "DASHBOARD_PASSWORD 未设置！请在 .env 或 GitHub Repo Secrets 中配置 DASHBOARD_PASSWORD。"
         )
 
+    cal_state = backend.auto_calibrate_prediction_params()
+    cal_fb = backend.build_ai_calibration_feedback()
+
     logger.info("Fetching full Bursa Malaysia universe...")
     universe = backend.get_bursa_universe(force=True)
 
@@ -430,7 +433,7 @@ def main() -> None:
     )
     ai_scores: dict[str, dict[str, Any]] = {}
     if is_premarket:
-        ai_scores = backend.batch_analyze_news_with_gemini(candidate_news_map)
+        ai_scores = backend.batch_analyze_news_with_gemini(candidate_news_map, calibration_feedback=cal_fb)
     else:
         logger.info("Non-premarket run (%s MYT): skipping Gemini AI call and reusing morning ledger (%d locked).", now_myt.strftime("%H:%M"), len(today_preds))
         for sym, p_rec in today_preds.items():
@@ -449,7 +452,7 @@ def main() -> None:
     # Deep news-driven analysis specifically for user custom watchlist stocks (including sustained days)
     if need_custom_deep:
         custom_cand_map = {sym: candidate_news_map[sym] for sym in custom_syms if sym in candidate_news_map}
-        fresh_deep = backend.deep_analyze_custom_stocks_with_gemini(custom_cand_map, news_ctx)
+        fresh_deep = backend.deep_analyze_custom_stocks_with_gemini(custom_cand_map, news_ctx, calibration_feedback=cal_fb)
         for sym, d_val in fresh_deep.items():
             today_custom_deep[sym] = d_val
 
@@ -686,6 +689,7 @@ def main() -> None:
         "generated_at_myt": datetime.now(backend.MYT).strftime("%Y-%m-%d %H:%M:%S MYT"),
         "market": backend.get_bursa_market_status(),
         "market_regime": market_regime,
+        "model_calibration": cal_state,
         "scan_progress": {
             "is_running": False,
             "scanned": len(active_syms),

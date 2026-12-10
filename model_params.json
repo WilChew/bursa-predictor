@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "updated_at": null,
+  "min_samples_required": 20,
+  "last_tuned_closed_count": 0,
+  "prob_scale": 1.0,
+  "prob_bias": 0.0,
+  "drift_scale": 1.0,
+  "peak_day_offset": 0,
+  "news_weight": 18.0,
+  "quant_prob_weight": 0.38,
+  "bt_win_weight": 0.14,
+  "last_closed_win_rate": null
+}

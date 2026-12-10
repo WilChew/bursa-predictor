@@ -123,6 +123,187 @@ _scan_state: dict[str, Any] = {
 
 JOURNAL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trade_journal.json")
 DAILY_STATS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "daily_pnl_history.json")
+MODEL_PARAMS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model_params.json")
+OPT_LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "optimization_log.json")
+
+_DEFAULT_MODEL_PARAMS: dict[str, Any] = {
+    "version": 1,
+    "updated_at": None,
+    "min_samples_required": 20,
+    "last_tuned_closed_count": 0,
+    "prob_scale": 1.0,
+    "prob_bias": 0.0,
+    "drift_scale": 1.0,
+    "peak_day_offset": 0,
+    "news_weight": 18.0,
+    "quant_prob_weight": 0.38,
+    "bt_win_weight": 0.14,
+    "last_closed_win_rate": None,
+}
+_model_params_cache: dict[str, Any] | None = None
+
+
+def _load_model_params() -> dict[str, Any]:
+    global _model_params_cache
+    if _model_params_cache is not None:
+        return dict(_model_params_cache)
+    params = dict(_DEFAULT_MODEL_PARAMS)
+    if os.path.exists(MODEL_PARAMS_FILE):
+        try:
+            with open(MODEL_PARAMS_FILE, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                params.update(loaded)
+        except Exception as exc:
+            logger.warning("Failed to load model_params.json: %s", exc)
+    _model_params_cache = dict(params)
+    return params
+
+
+def _save_model_params(params: dict[str, Any]) -> None:
+    global _model_params_cache
+    _model_params_cache = dict(params)
+    with open(MODEL_PARAMS_FILE, "w", encoding="utf-8") as f:
+        json.dump(params, f, ensure_ascii=False, indent=2)
+
+
+def _load_opt_log() -> list[dict[str, Any]]:
+    if not os.path.exists(OPT_LOG_FILE):
+        return []
+    try:
+        with open(OPT_LOG_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def auto_calibrate_prediction_params() -> dict[str, Any]:
+    """Self-calibrate probability, drift, and peak-day parameters from settled closed trades."""
+    params = _load_model_params()
+    logs = _load_opt_log()
+    records = _load_journal_unlocked()
+    closed = [r for r in records if r.get("status") == "CLOSED" and r.get("sell_price") is not None]
+    n_closed = len(closed)
+    min_req = int(params.get("min_samples_required", 20))
+    last_tuned = int(params.get("last_tuned_closed_count", 0))
+
+    if n_closed < min_req or (n_closed - last_tuned) < 10:
+        return {
+            "status": "collecting",
+            "closed_count": n_closed,
+            "min_samples_required": min_req,
+            "params": params,
+            "recent_logs": logs[-5:],
+        }
+
+    wins = sum(1 for r in closed if float(r["sell_price"]) > float(r["buy_price"]))
+    actual_win_rate = round(wins / n_closed * 100.0, 1)
+    rets = [((float(r["sell_price"]) - float(r["buy_price"])) / max(float(r["buy_price"]), 1e-6) * 100.0) for r in closed]
+    avg_actual_ret = round(sum(rets) / len(rets), 2)
+
+    prob_samples = [float(r["prob_up_7d"]) for r in closed if r.get("prob_up_7d") is not None]
+    avg_pred_prob = round(sum(prob_samples) / len(prob_samples), 1) if prob_samples else None
+
+    timing_biases = [
+        int(r.get("peak_day_actual") or 0) - int(r.get("predicted_up_days") or 4)
+        for r in closed
+        if r.get("peak_day_actual") is not None
+    ]
+    avg_timing_bias = round(sum(timing_biases) / len(timing_biases), 2) if timing_biases else 0.0
+
+    prev_wr = params.get("last_closed_win_rate")
+    now_str = datetime.now(MYT).strftime("%Y-%m-%d %H:%M:%S MYT")
+
+    # Rollback guard: if accuracy dropped > 5% since last calibration, revert to previous snapshot
+    if prev_wr is not None and actual_win_rate < float(prev_wr) - 5.0 and logs:
+        for prev_entry in reversed(logs):
+            snap = prev_entry.get("prev_params")
+            if isinstance(snap, dict):
+                restored = dict(snap)
+                restored["last_tuned_closed_count"] = n_closed
+                restored["updated_at"] = now_str
+                _save_model_params(restored)
+                logs.append({
+                    "timestamp": now_str,
+                    "action": "ROLLED_BACK",
+                    "closed_count": n_closed,
+                    "actual_win_rate": actual_win_rate,
+                    "reason": f"胜率从 {prev_wr}% 降至 {actual_win_rate}%，自动回滚至 v{restored.get('version', 1)}",
+                })
+                with open(OPT_LOG_FILE, "w", encoding="utf-8") as f:
+                    json.dump(logs[-30:], f, ensure_ascii=False, indent=2)
+                return {"status": "rolled_back", "closed_count": n_closed, "min_samples_required": min_req, "params": restored, "recent_logs": logs[-5:]}
+
+    prev_snapshot = dict(params)
+    changes: list[str] = []
+
+    if avg_pred_prob is not None and abs(actual_win_rate - avg_pred_prob) >= 6.0:
+        step = max(-6.0, min(6.0, (actual_win_rate - avg_pred_prob) * 0.25))
+        new_bias = round(max(-15.0, min(10.0, float(params.get("prob_bias", 0.0)) + step)), 2)
+        if new_bias != params.get("prob_bias"):
+            changes.append(f"概率修正 {params.get('prob_bias', 0.0):+.1f}% → {new_bias:+.1f}%")
+            params["prob_bias"] = new_bias
+
+    if avg_actual_ret < 0.5:
+        new_drift = round(max(0.5, float(params.get("drift_scale", 1.0)) - 0.08), 2)
+        if new_drift != params.get("drift_scale"):
+            changes.append(f"涨幅系数 {params.get('drift_scale', 1.0)} → {new_drift}")
+            params["drift_scale"] = new_drift
+    elif avg_actual_ret > 3.0:
+        new_drift = round(min(1.4, float(params.get("drift_scale", 1.0)) + 0.05), 2)
+        if new_drift != params.get("drift_scale"):
+            changes.append(f"涨幅系数 {params.get('drift_scale', 1.0)} → {new_drift}")
+            params["drift_scale"] = new_drift
+
+    if avg_timing_bias <= -1.2:
+        new_off = max(-2, int(params.get("peak_day_offset", 0)) - 1)
+        if new_off != params.get("peak_day_offset"):
+            changes.append(f"天数偏移 {params.get('peak_day_offset', 0)} → {new_off}")
+            params["peak_day_offset"] = new_off
+    elif avg_timing_bias >= 1.2:
+        new_off = min(2, int(params.get("peak_day_offset", 0)) + 1)
+        if new_off != params.get("peak_day_offset"):
+            changes.append(f"天数偏移 {params.get('peak_day_offset', 0)} → {new_off}")
+            params["peak_day_offset"] = new_off
+
+    params["version"] = int(params.get("version", 1)) + 1
+    params["updated_at"] = now_str
+    params["last_tuned_closed_count"] = n_closed
+    params["last_closed_win_rate"] = actual_win_rate
+    _save_model_params(params)
+
+    logs.append({
+        "timestamp": now_str,
+        "action": "CALIBRATED" if changes else "VERIFIED",
+        "version": params["version"],
+        "closed_count": n_closed,
+        "actual_win_rate": actual_win_rate,
+        "avg_actual_ret": avg_actual_ret,
+        "changes": changes or ["当前参数表现稳定，无需大幅调整"],
+        "prev_params": prev_snapshot,
+    })
+    with open(OPT_LOG_FILE, "w", encoding="utf-8") as f:
+        json.dump(logs[-30:], f, ensure_ascii=False, indent=2)
+    logger.info("Auto-calibration v%d (%d closed trades, win rate %.1f%%): %s", params["version"], n_closed, actual_win_rate, "; ".join(changes or ["stable"]))
+    return {"status": "calibrated", "closed_count": n_closed, "min_samples_required": min_req, "params": params, "recent_logs": logs[-5:]}
+
+
+def build_ai_calibration_feedback() -> str:
+    """Build concise historical accuracy feedback string for Gemini AI prompts."""
+    records = _load_journal_unlocked()
+    closed = [r for r in records if r.get("status") == "CLOSED" and r.get("sell_price") is not None]
+    if len(closed) < 5:
+        return ""
+    wins = sum(1 for r in closed if float(r["sell_price"]) > float(r["buy_price"]))
+    wr = round(wins / len(closed) * 100.0, 1)
+    rets = [((float(r["sell_price"]) - float(r["buy_price"])) / max(float(r["buy_price"]), 1e-6) * 100.0) for r in closed]
+    avg_ret = round(sum(rets) / len(rets), 2)
+    return (
+        f"Historical Calibration Feedback ({len(closed)} matured Top-10 picks): "
+        f"realized win rate={wr}%, avg realized return={avg_ret:+.2f}%. "
+        "Keep probabilities realistic (avoid >80% unless multiple strong catalysts align)."
+    )
 _journal_lock = threading.Lock()
 
 NEWS_TTL_SECONDS = 600  # 10-minute cache for news feeds
@@ -316,6 +497,7 @@ def get_stock_news_sentiment(
 
 def batch_analyze_news_with_gemini(
     candidates_news: dict[str, dict[str, Any]],
+    calibration_feedback: str = "",
 ) -> dict[str, dict[str, Any]]:
     """Use Gemini AI to judge BUY/HOLD/SELL, 7-day up probability, and expected return % from quant analysis + news."""
     api_key = os.environ.get("GEMINI_API_KEY", "") or GEMINI_API_KEY
@@ -338,10 +520,12 @@ def batch_analyze_news_with_gemini(
     if not lines:
         return {}
 
+    fb_block = f"{calibration_feedback}\n" if calibration_feedback else ""
     prompt = (
         "You are an autonomous Bursa Malaysia AI portfolio manager. All market data has been fetched and "
         "quantitatively analyzed above. Now review each candidate's quantitative metrics, today's move (today%), "
         "volume ratio, AND recent news headlines to make the final BUY/HOLD/SELL decision and forecast.\n"
+        f"{fb_block}"
         "Important rules:\n"
         "1. Do NOT recommend BUY on stocks falling today (today < 0%) with weak volume, or stocks with negative news.\n"
         "2. Anchor your forecast realistically near quant_prob_up_7d and quant_exp_ret_7d, adjusting for news & setup.\n"
@@ -435,6 +619,7 @@ def batch_analyze_news_with_gemini(
 def deep_analyze_custom_stocks_with_gemini(
     custom_items: dict[str, dict[str, Any]],
     macro_news_ctx: dict[str, Any],
+    calibration_feedback: str = "",
 ) -> dict[str, dict[str, Any]]:
     """Deeply analyze user custom stocks using Bursa macro news, company headlines, and quant setup,
     including how many trading days the up/down move is expected to sustain."""
@@ -465,11 +650,13 @@ def deep_analyze_custom_stocks_with_gemini(
         news_str = " | ".join(titles) if titles else "No recent company-specific headlines"
         stock_blocks.append(f"- {sym} ({info.get('name', sym)}) [{q_str}]\n  Company News: {news_str}")
 
+    fb_block = f"{calibration_feedback}\n" if calibration_feedback else ""
     prompt = (
         "You are a senior Bursa Malaysia equity strategist. Perform a DEEP analysis on each user-tracked stock below, "
         "combining the macro Bursa market news, the stock's specific news headlines, and its quantitative technical trend.\n"
         "Do NOT only predict today's direction — explicitly determine how many trading days (1 to 10) the up or down move "
         "is expected to sustain based on the news catalysts and market environment.\n"
+        f"{fb_block}"
         "Important consistency rule: today_dir MUST match sustain_dir (if sustain_dir is \"涨\", today_dir MUST be \"UP\" and sustain_exp_ret > 0; if sustain_dir is \"跌\", today_dir MUST be \"DOWN\" and sustain_exp_ret < 0).\n\n"
         f"{macro_block}\n\n"
         "User Watchlist Stocks:\n" + "\n".join(stock_blocks) + "\n\n"
@@ -1118,20 +1305,30 @@ def compute_trade_signals(
     h7 = forecast["horizons"]["7"]
     h14 = forecast["horizons"]["14"]
 
+    mp = _load_model_params()
+    prob_scale = float(mp.get("prob_scale", 1.0))
+    prob_bias = float(mp.get("prob_bias", 0.0))
+    drift_scale = float(mp.get("drift_scale", 1.0))
+    peak_day_offset = int(mp.get("peak_day_offset", 0))
+
     prob_up_1d = float(h1["prob_up"])
     prob_down_1d = round(100.0 - prob_up_1d, 1)
     mc_prob_up_7d = float(h7["prob_up"])
-    # Calibrate 7-day probability with historical walk-forward win-rate (72% model + 28% empirical backtest)
-    prob_up_7d = round(min(95.0, max(5.0, 0.72 * mc_prob_up_7d + 0.28 * bt["bt_win_rate"])), 1)
+    # Calibrate 7-day probability with empirical backtest + self-calibrated bias/scale
+    raw_p7 = (0.72 * mc_prob_up_7d + 0.28 * bt["bt_win_rate"]) * prob_scale + prob_bias
+    prob_up_7d = round(min(92.0, max(5.0, raw_p7)), 1)
     prob_down_7d = round(100.0 - prob_up_7d, 1)
     prob_up_14d = float(h14["prob_up"])
 
-    predicted_up_days = int(forecast.get("peak_day", 1))
+    raw_peak_day = int(forecast.get("peak_day", 1))
+    predicted_up_days = max(2, min(7, raw_peak_day + peak_day_offset)) if raw_peak_day >= 2 else raw_peak_day
     peak_date = str(forecast.get("peak_date", ""))
     peak_price = float(forecast.get("peak_price", price))
 
     min_target = price * 1.02
-    target_sell_price = round(max(min_target, peak_price, float(h7.get("p75_price", h7["p90_price"]))), 3)
+    raw_target = max(min_target, peak_price, float(h7.get("p75_price", h7["p90_price"])))
+    scaled_gain = max(0.02, ((raw_target - price) / max(price, 1e-6)) * drift_scale)
+    target_sell_price = round(price * (1.0 + scaled_gain), 3)
     target_gain_pct = round((target_sell_price - price) / price * 100.0, 2)
 
     # Wider noise-resistant stop-loss (3.5% - 6.5%) to avoid premature shakeouts
@@ -1162,11 +1359,11 @@ def compute_trade_signals(
     bearish_reason = " · ".join(reasons[:2]) if reasons else "短期下行概率占优，建议回避或逢高减仓"
 
     bullish_rank_score = round(
-        prob_up_7d * 0.38
+        prob_up_7d * float(mp.get("quant_prob_weight", 0.38))
         + prob_up_14d * 0.18
         + float(score["total"]) * 0.22
-        + bt["bt_win_rate"] * 0.14
-        + news_score * 18.0
+        + bt["bt_win_rate"] * float(mp.get("bt_win_weight", 0.14))
+        + news_score * float(mp.get("news_weight", 18.0))
         + float(np.clip(alpha_20d, -10.0, 15.0)) * 0.40
         - max(0.0, bias_ma20 - 10.0) * 1.2,
         2,
