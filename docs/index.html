@@ -645,8 +645,20 @@
             <span class="journal-stat-val mono" id="journalTotalInvested">0.000 MYR</span>
           </div>
           <div class="journal-stat">
-            <span class="journal-stat-label">盈利胜率</span>
-            <span class="journal-stat-val mono" id="journalWinRate">0.0%</span>
+            <span class="journal-stat-label">真实到期胜率 (已平仓)</span>
+            <span class="journal-stat-val mono" id="journalClosedWinRate">--</span>
+          </div>
+          <div class="journal-stat">
+            <span class="journal-stat-label">持仓浮盈率 / 笔数</span>
+            <span class="journal-stat-val mono" id="journalWinRate">--</span>
+          </div>
+          <div class="journal-stat">
+            <span class="journal-stat-label">目标触及率 / 天数误差</span>
+            <span class="journal-stat-val mono" id="journalTargetHitRate">--</span>
+          </div>
+          <div class="journal-stat">
+            <span class="journal-stat-label">平仓扣费净盈亏 (含0.4%费)</span>
+            <span class="journal-stat-val mono" id="journalClosedNetPnl">--</span>
           </div>
           <div class="journal-stat">
             <span class="journal-stat-label">持仓 / 已平仓</span>
@@ -715,6 +727,23 @@
             </thead>
             <tbody id="closedJournalBody"></tbody>
           </table>
+        </div>
+
+        <div style="padding:10px 14px 12px;border-top:1px solid var(--border);display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;">
+          <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;overflow:hidden;">
+            <div style="padding:7px 10px;border-bottom:1px solid var(--border);font-size:0.76rem;font-weight:700;color:var(--text-main);">🎯 按预测天数准确度校准（已平仓）</div>
+            <table class="signal-table" style="font-size:0.74rem;">
+              <thead><tr><th>预测天数</th><th>笔数</th><th>真实胜率</th><th>平均收益</th><th>目标触及</th></tr></thead>
+              <tbody id="calibByDaysBody"></tbody>
+            </table>
+          </div>
+          <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;overflow:hidden;">
+            <div style="padding:7px 10px;border-bottom:1px solid var(--border);font-size:0.76rem;font-weight:700;color:var(--text-main);">📊 按模型概率分段校准（已平仓）</div>
+            <table class="signal-table" style="font-size:0.74rem;">
+              <thead><tr><th>7日预测概率</th><th>笔数</th><th>真实胜率</th><th>平均收益</th></tr></thead>
+              <tbody id="calibByProbBody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </section>
@@ -1041,7 +1070,7 @@
       }
 
       renderTradeSignals(b.top_bullish || [], b.top_bearish || [], b.generated_at_myt);
-      if (b.journal) renderJournal(b.journal.summary, b.journal.records || [], b.journal.daily_stats || []);
+      if (b.journal) renderJournal(b.journal.summary, b.journal.records || [], b.journal.daily_stats || [], b.journal.calibration || null);
       populateCustomDatalist(b.stocks || []);
       syncCustomDailySim(b);
       renderCustomSim();
@@ -1097,7 +1126,7 @@
       });
     }
 
-    function renderJournal(summary, records, dailyStats) {
+    function renderJournal(summary, records, dailyStats, calibration) {
       if (!summary) return;
       document.getElementById("journalCountChip").textContent = `${summary.total_positions} 笔`;
       const tVal = summary.today_pnl_myr ?? 0;
@@ -1114,7 +1143,36 @@
       const real = summary.realized_pnl_myr ?? 0;
       document.getElementById("journalSplitPnl").textContent = `${unr > 0 ? "+" : ""}${unr.toFixed(3)} / ${real > 0 ? "+" : ""}${real.toFixed(3)}`;
       document.getElementById("journalTotalInvested").textContent = `${summary.total_invested_myr.toFixed(3)} MYR`;
-      document.getElementById("journalWinRate").textContent = `${summary.win_rate_pct}%`;
+
+      const cCount = Number(summary.closed_count || 0);
+      const cWins = Number(summary.closed_wins || 0);
+      const cWr = summary.closed_win_rate_pct ?? 0;
+      const cWrEl = document.getElementById("journalClosedWinRate");
+      if (cWrEl) {
+        cWrEl.textContent = cCount > 0 ? `${cWr}% (${cWins}/${cCount})` : "暂无平仓";
+        cWrEl.style.color = cCount > 0 ? (cWr >= 50 ? "var(--up)" : "var(--down)") : "var(--text-muted)";
+      }
+
+      const hWr = summary.holding_win_rate_pct ?? summary.win_rate_pct ?? 0;
+      document.getElementById("journalWinRate").textContent = `${hWr}% (${summary.holding_count} 持仓)`;
+
+      const thRate = summary.target_hit_rate_pct ?? 0;
+      const tErr = summary.avg_timing_error_days;
+      const thEl = document.getElementById("journalTargetHitRate");
+      if (thEl) {
+        thEl.textContent = cCount > 0 ? `${thRate}% · 误差 ${tErr ?? "--"}天` : "--";
+      }
+
+      const netPnl = summary.closed_net_pnl_myr;
+      const netEl = document.getElementById("journalClosedNetPnl");
+      if (netEl) {
+        if (cCount > 0 && netPnl !== undefined) {
+          netEl.textContent = `${netPnl > 0 ? "+" : ""}${Number(netPnl).toFixed(3)} MYR`;
+          netEl.style.color = netPnl > 0 ? "var(--up)" : netPnl < 0 ? "var(--down)" : "var(--text-main)";
+        } else {
+          netEl.textContent = "--";
+        }
+      }
       document.getElementById("journalHoldClosed").textContent = `${summary.holding_count} 持仓 · ${summary.closed_count} 平仓`;
 
       const dailyBody = document.getElementById("journalDailyBody");
@@ -1230,6 +1288,11 @@
               ? `<span class="chg-badge chg-down">❌ 亏损平仓</span>`
               : `<span class="chg-badge chg-flat">➖ 平盘平仓</span>`;
             const targetNote = r.target_sell_price ? `目标 ${fmtPrice(r.target_sell_price)}` : "";
+            const maxP = r.max_price_during_hold ? fmtPrice(r.max_price_during_hold) : null;
+            const peakD = r.peak_day_actual !== undefined && r.peak_day_actual !== null ? `第${r.peak_day_actual}天` : "";
+            const hitBadge = r.hit_target ? " · 🎯已达目标" : "";
+            const alphaNote = (r.alpha_pct !== undefined && r.alpha_pct !== null) ? ` · Alpha ${r.alpha_pct > 0 ? "+" : ""}${r.alpha_pct}%` : "";
+            const peakInfo = maxP ? ` · 期间最高 ${maxP}${peakD ? "(" + peakD + ")" : ""}${hitBadge}` : "";
             tr.innerHTML = `
               <td class="mono" data-label="卖出日期">${r.sell_date || "--"}</td>
               <td><div class="mono" style="font-weight:700;">${r.symbol}</div><div style="font-size:0.7rem;color:var(--text-muted);">${r.name}</div></td>
@@ -1239,11 +1302,32 @@
               <td class="mono"><span class="chg-badge ${pnlClass}">${pnlVal > 0 ? "+" : ""}${pnlVal.toFixed(3)}</span></td>
               <td class="mono"><span class="chg-badge ${pnlClass}">${pnlPct > 0 ? "+" : ""}${pnlPct.toFixed(2)}%</span></td>
               <td class="mono">${r.buy_date}</td>
-              <td>${resTag} <span style="font-size:0.72rem;color:var(--text-muted);margin-left:4px;">${r.close_reason || "预测到期卖出"}${targetNote ? " · " + targetNote : ""}</span></td>
+              <td>${resTag} <span style="font-size:0.72rem;color:var(--text-muted);margin-left:4px;">${r.close_reason || "预测到期卖出"}${targetNote ? " · " + targetNote : ""}${peakInfo}${alphaNote}</span></td>
             `;
             closedBody.appendChild(tr);
           });
         }
+      }
+
+      const daysBody = document.getElementById("calibByDaysBody");
+      const probBody = document.getElementById("calibByProbBody");
+      const byDays = (calibration && calibration.by_days) || [];
+      const byProb = (calibration && calibration.by_prob) || [];
+      if (daysBody) {
+        daysBody.innerHTML = byDays.length
+          ? byDays.map((d) => {
+              const rc = d.avg_ret_pct > 0 ? "var(--up)" : d.avg_ret_pct < 0 ? "var(--down)" : "var(--text-muted)";
+              return `<tr><td class="mono">${d.bucket}</td><td class="mono">${d.count}</td><td class="mono">${d.win_rate_pct}% (${d.wins}/${d.count})</td><td class="mono" style="color:${rc};font-weight:700;">${d.avg_ret_pct > 0 ? "+" : ""}${d.avg_ret_pct}%</td><td class="mono">${d.target_hit_pct}%</td></tr>`;
+            }).join("")
+          : `<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:10px;">暂无已平仓样本</td></tr>`;
+      }
+      if (probBody) {
+        probBody.innerHTML = byProb.length
+          ? byProb.map((p) => {
+              const rc = p.avg_ret_pct > 0 ? "var(--up)" : p.avg_ret_pct < 0 ? "var(--down)" : "var(--text-muted)";
+              return `<tr><td class="mono">${p.bucket}</td><td class="mono">${p.count}</td><td class="mono">${p.win_rate_pct}% (${p.wins}/${p.count})</td><td class="mono" style="color:${rc};font-weight:700;">${p.avg_ret_pct > 0 ? "+" : ""}${p.avg_ret_pct}%</td></tr>`;
+            }).join("")
+          : `<tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:10px;">暂无带概率标签的已平仓样本（新开仓平仓后自动统计）</td></tr>`;
       }
     }
 

@@ -1514,11 +1514,13 @@ def _record_picks_for_today(picks: list[dict[str, Any]]) -> int:
     with _journal_lock:
         records = _load_journal_unlocked()
         existing_keys = {(r.get("buy_date"), r.get("symbol")) for r in records}
+        klse_now = _get_latest_price("^KLSE")
         for s in picks:
             sym = s["symbol"]
             if (today_str, sym) in existing_keys:
                 continue
             sig = s.get("signals") or {}
+            b_price = round(float(s["price"]), 4)
             records.append(
                 {
                     "id": f"{today_str}_{sym}",
@@ -1527,10 +1529,14 @@ def _record_picks_for_today(picks: list[dict[str, Any]]) -> int:
                     "name": s.get("name", sym),
                     "sector": s.get("sector", "马股标的"),
                     "shares": 100,
-                    "buy_price": round(float(s["price"]), 4),
+                    "buy_price": b_price,
                     "target_sell_price": sig.get("target_sell_price"),
                     "stop_loss_price": sig.get("stop_loss_price"),
                     "predicted_up_days": sig.get("predicted_up_days"),
+                    "prob_up_7d": sig.get("prob_up_7d"),
+                    "klse_buy_price": round(klse_now, 2) if klse_now else None,
+                    "max_price_during_hold": b_price,
+                    "peak_day_actual": 0,
                     "status": "HOLDING",
                     "sell_date": None,
                     "sell_price": None,
@@ -1573,6 +1579,8 @@ def _auto_evaluate_and_sell(bearish_symbols: set[str] | None = None) -> int:
     today_dt = datetime.now(MYT).date()
     today_str = today_dt.strftime("%Y-%m-%d")
     closed_now = 0
+    updated_high = False
+    klse_now = _get_latest_price("^KLSE")
 
     with _journal_lock:
         records = _load_journal_unlocked()
@@ -1591,17 +1599,41 @@ def _auto_evaluate_and_sell(bearish_symbols: set[str] | None = None) -> int:
             except Exception:
                 held_trading_days = 0
 
+            # Track peak price & day reached during the holding window
+            prev_max = float(r.get("max_price_during_hold") or r.get("buy_price") or live_price)
+            if float(live_price) > prev_max:
+                r["max_price_during_hold"] = round(float(live_price), 4)
+                r["peak_day_actual"] = held_trading_days
+                updated_high = True
+            elif r.get("max_price_during_hold") is None:
+                r["max_price_during_hold"] = round(prev_max, 4)
+                r["peak_day_actual"] = r.get("peak_day_actual") or 0
+                updated_high = True
+
             # Strictly hold for the exact predicted number of trading days (>1 day)
             if held_trading_days < pred_days:
                 continue
 
+            buy_p = float(r.get("buy_price") or live_price)
+            sell_p = round(float(live_price), 4)
+            pnl_pct = ((sell_p - buy_p) / buy_p * 100.0) if buy_p > 0 else 0.0
+            max_p = float(r.get("max_price_during_hold") or max(buy_p, sell_p))
+            tgt_p = r.get("target_sell_price")
+            r["hit_target"] = bool(tgt_p and max_p >= float(tgt_p))
+            if klse_now and r.get("klse_buy_price"):
+                kb = float(r["klse_buy_price"])
+                klse_ret = ((klse_now - kb) / kb * 100.0) if kb > 0 else 0.0
+                r["klse_sell_price"] = round(klse_now, 2)
+                r["klse_ret_pct"] = round(klse_ret, 2)
+                r["alpha_pct"] = round(pnl_pct - klse_ret, 2)
+
             r["status"] = "CLOSED"
             r["sell_date"] = today_str
-            r["sell_price"] = round(float(live_price), 4)
+            r["sell_price"] = sell_p
             r["close_reason"] = f"持有满预测 {pred_days} 个交易日到期卖出"
             closed_now += 1
 
-        if closed_now > 0:
+        if closed_now > 0 or updated_high:
             _save_journal_unlocked(records)
 
     return closed_now
@@ -1731,6 +1763,79 @@ def get_journal() -> Any:
     today_pnl_pct = round((today_pnl / today_base_val * 100.0) if today_base_val > 0 else 0.0, 2)
     win_rate_pct = round((win_count / total_count * 100.0) if total_count > 0 else 0.0, 1)
 
+    # Accuracy & calibration metrics specifically for CLOSED (matured) trades
+    closed_list = [x for x in enriched if x.get("status") == "CLOSED"]
+    holding_list = [x for x in enriched if x.get("status") != "CLOSED"]
+    closed_wins = sum(1 for x in closed_list if x["pnl_myr"] > 0)
+    closed_losses = sum(1 for x in closed_list if x["pnl_myr"] < 0)
+    closed_win_rate_pct = round((closed_wins / len(closed_list) * 100.0) if closed_list else 0.0, 1)
+    holding_wins = sum(1 for x in holding_list if x["pnl_myr"] > 0)
+    holding_win_rate_pct = round((holding_wins / len(holding_list) * 100.0) if holding_list else 0.0, 1)
+
+    target_hits = sum(
+        1 for x in closed_list
+        if x.get("hit_target") or (x.get("target_sell_price") and float(x.get("max_price_during_hold") or x["current_price"]) >= float(x["target_sell_price"]))
+    )
+    target_hit_rate_pct = round((target_hits / len(closed_list) * 100.0) if closed_list else 0.0, 1)
+
+    timing_errs = [
+        abs(int(x.get("peak_day_actual") or x.get("holding_days") or 0) - int(x.get("predicted_up_days") or 4))
+        for x in closed_list
+    ]
+    avg_timing_error_days = round(sum(timing_errs) / len(timing_errs), 1) if timing_errs else None
+
+    alpha_trades = [x for x in closed_list if x.get("alpha_pct") is not None]
+    alpha_beats = sum(1 for x in alpha_trades if float(x["alpha_pct"]) > 0)
+    alpha_beat_rate_pct = round((alpha_beats / len(alpha_trades) * 100.0), 1) if alpha_trades else None
+
+    # Realistic Bursa Malaysia round-trip fee ~0.40% (0.20% buy + 0.20% sell)
+    closed_cost = sum(float(x["buy_price"]) * int(x["shares"]) for x in closed_list)
+    closed_fees = round(closed_cost * 0.004, 3)
+    closed_net_pnl_myr = round(realized_pnl - closed_fees, 3)
+
+    # Calibration by predicted_up_days
+    day_buckets: dict[str, list[dict[str, Any]]] = {"2天": [], "3天": [], "4天": [], "5天": [], "6-7天": []}
+    for x in closed_list:
+        pd = int(x.get("predicted_up_days") or 4)
+        key = "6-7天" if pd >= 6 else f"{max(2, pd)}天"
+        day_buckets.setdefault(key, []).append(x)
+    calib_by_days = []
+    for label, rows in day_buckets.items():
+        if not rows:
+            continue
+        w = sum(1 for r in rows if r["pnl_myr"] > 0)
+        th = sum(1 for r in rows if r.get("hit_target") or (r.get("target_sell_price") and float(r.get("max_price_during_hold") or r["current_price"]) >= float(r["target_sell_price"])))
+        calib_by_days.append({
+            "bucket": label,
+            "count": len(rows),
+            "wins": w,
+            "win_rate_pct": round(w / len(rows) * 100.0, 1),
+            "avg_ret_pct": round(sum(r["pnl_pct"] for r in rows) / len(rows), 2),
+            "target_hit_pct": round(th / len(rows) * 100.0, 1),
+        })
+
+    # Calibration by prob_up_7d
+    prob_buckets: dict[str, list[dict[str, Any]]] = {"<60%": [], "60-70%": [], "70-80%": [], "80%+": []}
+    for x in closed_list:
+        p7 = x.get("prob_up_7d")
+        if p7 is None:
+            continue
+        p7 = float(p7)
+        pkey = "80%+" if p7 >= 80 else ("70-80%" if p7 >= 70 else ("60-70%" if p7 >= 60 else "<60%"))
+        prob_buckets[pkey].append(x)
+    calib_by_prob = []
+    for label, rows in prob_buckets.items():
+        if not rows:
+            continue
+        w = sum(1 for r in rows if r["pnl_myr"] > 0)
+        calib_by_prob.append({
+            "bucket": label,
+            "count": len(rows),
+            "wins": w,
+            "win_rate_pct": round(w / len(rows) * 100.0, 1),
+            "avg_ret_pct": round(sum(r["pnl_pct"] for r in rows) / len(rows), 2),
+        })
+
     with _journal_lock:
         daily_map = _load_daily_stats_unlocked()
         if total_count > 0:
@@ -1766,6 +1871,19 @@ def get_journal() -> Any:
                 "win_rate_pct": win_rate_pct,
                 "win_count": win_count,
                 "loss_count": loss_count,
+                "closed_wins": closed_wins,
+                "closed_losses": closed_losses,
+                "closed_win_rate_pct": closed_win_rate_pct,
+                "holding_win_rate_pct": holding_win_rate_pct,
+                "target_hit_rate_pct": target_hit_rate_pct,
+                "avg_timing_error_days": avg_timing_error_days,
+                "alpha_beat_rate_pct": alpha_beat_rate_pct,
+                "closed_net_pnl_myr": closed_net_pnl_myr,
+                "closed_fees_myr": closed_fees,
+            },
+            "calibration": {
+                "by_days": calib_by_days,
+                "by_prob": calib_by_prob,
             },
             "daily_stats": daily_stats,
             "records": enriched,
