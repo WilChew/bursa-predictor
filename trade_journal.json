@@ -48,7 +48,7 @@
     "status": "HOLDING",
     "sell_date": null,
     "sell_price": null,
-    "max_price_during_hold": 0.395,
+    "max_price_during_hold": 0.4,
     "peak_day_actual": 3
   },
   {
@@ -168,8 +168,8 @@
     "status": "HOLDING",
     "sell_date": null,
     "sell_price": null,
-    "max_price_during_hold": 1.29,
-    "peak_day_actual": 0
+    "max_price_during_hold": 1.3,
+    "peak_day_actual": 3
   },
   {
     "id": "2026-12-08_0321.KL",
@@ -389,8 +389,8 @@
     "status": "HOLDING",
     "sell_date": null,
     "sell_price": null,
-    "max_price_during_hold": 4.33,
-    "peak_day_actual": 0
+    "max_price_during_hold": 4.4,
+    "peak_day_actual": 1
   },
   {
     "id": "2026-12-09_0396.KL",
@@ -406,8 +406,8 @@
     "status": "HOLDING",
     "sell_date": null,
     "sell_price": null,
-    "max_price_during_hold": 0.465,
-    "peak_day_actual": 0
+    "max_price_during_hold": 0.48,
+    "peak_day_actual": 1
   },
   {
     "id": "2026-12-09_7034.KL",
@@ -542,7 +542,7 @@
     "status": "HOLDING",
     "sell_date": null,
     "sell_price": null,
-    "max_price_during_hold": 4.32,
+    "max_price_during_hold": 4.4,
     "peak_day_actual": 0
   },
   {
@@ -644,7 +644,7 @@
     "status": "HOLDING",
     "sell_date": null,
     "sell_price": null,
-    "max_price_during_hold": 1.69,
+    "max_price_during_hold": 1.7,
     "peak_day_actual": 0
   },
   {
@@ -661,7 +661,7 @@
     "status": "HOLDING",
     "sell_date": null,
     "sell_price": null,
-    "max_price_during_hold": 9.97,
+    "max_price_during_hold": 10.0,
     "peak_day_actual": 0
   },
   {
