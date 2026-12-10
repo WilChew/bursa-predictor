@@ -1526,7 +1526,7 @@ def _record_picks_for_today(picks: list[dict[str, Any]]) -> int:
                     "symbol": sym,
                     "name": s.get("name", sym),
                     "sector": s.get("sector", "马股标的"),
-                    "shares": 1,
+                    "shares": 100,
                     "buy_price": round(float(s["price"]), 4),
                     "target_sell_price": sig.get("target_sell_price"),
                     "stop_loss_price": sig.get("stop_loss_price"),
@@ -1673,7 +1673,7 @@ def get_journal() -> Any:
 
     for r in reversed(records):
         buy_price = float(r.get("buy_price", 0))
-        shares = int(r.get("shares", 1))
+        shares = int(r.get("shares", 100))
         status = r.get("status", "HOLDING")
         sym = r["symbol"]
 
