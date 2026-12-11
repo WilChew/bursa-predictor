@@ -824,7 +824,7 @@
     "predicted_up_days": 3,
     "prob_up_7d": 69.9,
     "klse_buy_price": 1529.19,
-    "max_price_during_hold": 3.3,
+    "max_price_during_hold": 3.31,
     "peak_day_actual": 0,
     "status": "HOLDING",
     "sell_date": null,
