@@ -927,9 +927,19 @@ def _fetch_chart_via_yahoo_api(symbol: str) -> tuple[pd.DataFrame, dict[str, Any
     )
     df = df.dropna(subset=["Close"]).copy()
 
-    # Sum trailing 12-month dividends if available
+    # Sum trailing 12-month dividends & extract ex-dividend dates if available
     div_events = ((res0.get("events") or {}).get("dividends") or {})
-    trailing_divs = sum(float(ev.get("amount", 0) or 0) for ev in div_events.values())
+    parsed_divs: list[tuple[Any, float]] = []
+    for k, ev in div_events.items():
+        amt = float(ev.get("amount", 0) or 0)
+        if amt <= 0:
+            continue
+        ts_val = int(ev.get("date") or k)
+        dt_val = datetime.fromtimestamp(ts_val, tz=MYT).date()
+        parsed_divs.append((dt_val, amt))
+    parsed_divs.sort(key=lambda x: x[0])
+    trailing_divs = sum(amt for _, amt in parsed_divs)
+    meta["_parsed_divs"] = parsed_divs
 
     return df, meta, trailing_divs
 
@@ -969,6 +979,42 @@ def _fetch_raw_stock(symbol: str, force_refresh: bool = False) -> dict[str, Any]
     div_yield = meta.get("dividend_yield")
     if div_yield is None and trailing_divs > 0 and latest_close > 0:
         div_yield = round((trailing_divs / latest_close) * 100.0, 2)
+
+    # Compute ex-dividend (除权日) proximity metadata
+    today_myt_date = datetime.now(MYT).date()
+    parsed_divs = yf_meta.get("_parsed_divs") or []
+    past_divs = [(d, a) for d, a in parsed_divs if d <= today_myt_date]
+    future_divs = [(d, a) for d, a in parsed_divs if d > today_myt_date]
+    days_since_ex: int | None = None
+    days_to_ex: int | None = None
+    last_ex_date_str: str | None = None
+    next_ex_date_str: str | None = None
+    last_div_yield_pct = 0.0
+
+    if past_divs:
+        last_ex_dt, last_ex_amt = past_divs[-1]
+        last_ex_date_str = last_ex_dt.strftime("%Y-%m-%d")
+        days_since_ex = (today_myt_date - last_ex_dt).days
+        if latest_close > 0:
+            last_div_yield_pct = round((last_ex_amt / latest_close) * 100.0, 2)
+
+    if future_divs:
+        next_ex_dt, next_ex_amt = future_divs[0]
+        next_ex_date_str = next_ex_dt.strftime("%Y-%m-%d")
+        days_to_ex = (next_ex_dt - today_myt_date).days
+        if latest_close > 0:
+            last_div_yield_pct = max(last_div_yield_pct, round((next_ex_amt / latest_close) * 100.0, 2))
+    elif len(past_divs) >= 2:
+        gaps = [(past_divs[i][0] - past_divs[i - 1][0]).days for i in range(1, len(past_divs))]
+        avg_cycle = sum(gaps) / len(gaps)
+        if 60 <= avg_cycle <= 380:
+            est_next = past_divs[-1][0] + timedelta(days=round(avg_cycle))
+            next_ex_date_str = est_next.strftime("%Y-%m-%d")
+            days_to_ex = (est_next - today_myt_date).days
+    elif len(past_divs) == 1 and days_since_ex is not None and days_since_ex >= 330:
+        est_next = past_divs[-1][0] + timedelta(days=365)
+        next_ex_date_str = est_next.strftime("%Y-%m-%d")
+        days_to_ex = (est_next - today_myt_date).days
 
     currency = yf_meta.get("currency") or ("pts" if symbol.startswith("^") else "MYR")
 
@@ -1012,6 +1058,13 @@ def _fetch_raw_stock(symbol: str, force_refresh: bool = False) -> dict[str, Any]
         "volume_ratio": round(volume_ratio, 2),
         "pe_ratio": pe_ratio,
         "dividend_yield": div_yield,
+        "ex_div_info": {
+            "last_ex_date": last_ex_date_str,
+            "days_since_ex": days_since_ex,
+            "next_ex_date_est": next_ex_date_str,
+            "days_to_ex": days_to_ex,
+            "last_div_yield_pct": last_div_yield_pct,
+        },
         "rsi_14": round(rsi_14, 1),
         "ret_20d": round(float(ret_20d), 2),
         "upper_wick_ratio": upper_wick_ratio,
@@ -1314,8 +1367,35 @@ def compute_trade_signals(
     prob_up_1d = float(h1["prob_up"])
     prob_down_1d = round(100.0 - prob_up_1d, 1)
     mc_prob_up_7d = float(h7["prob_up"])
-    # Calibrate 7-day probability with empirical backtest + self-calibrated bias/scale
-    raw_p7 = (0.72 * mc_prob_up_7d + 0.28 * bt["bt_win_rate"]) * prob_scale + prob_bias
+
+    # Ex-dividend (除权日) factor
+    ex_info = raw.get("ex_div_info") or {}
+    days_to_ex = ex_info.get("days_to_ex")
+    days_since_ex = ex_info.get("days_since_ex")
+    ex_yield_pct = float(ex_info.get("last_div_yield_pct") or 0.0)
+    ex_div_prob_adj = 0.0
+    ex_div_status = ""
+    if days_to_ex is not None and 2 <= int(days_to_ex) <= 7 and ex_yield_pct >= 0.8:
+        ex_div_prob_adj = round(min(4.5, max(1.5, ex_yield_pct * 0.9)), 1)
+        ex_div_status = f"除权前{int(days_to_ex)}天(抢权支撑)"
+    elif ((days_since_ex is not None and 0 <= int(days_since_ex) <= 2) or (days_to_ex is not None and 0 <= int(days_to_ex) <= 1)) and ex_yield_pct >= 0.5:
+        ex_div_prob_adj = round(-min(6.0, max(2.0, ex_yield_pct * 1.2)), 1)
+        ex_div_status = "临近/刚过除权日(除权回调风险)"
+
+    # Anti-chasing / overbought penalty to avoid buying at short-term peak (peak_day=0)
+    ret_5d = 0.0
+    if len(closes_1y) >= 6 and closes_1y[-6] > 0:
+        ret_5d = ((float(closes_1y[-1]) - float(closes_1y[-6])) / float(closes_1y[-6])) * 100.0
+    overbought_pen = 0.0
+    if rsi_14 >= 68.0:
+        overbought_pen += min(6.0, (rsi_14 - 66.0) * 0.6)
+    if ret_5d >= 8.0:
+        overbought_pen += min(5.0, (ret_5d - 7.0) * 0.5)
+    if upper_wick >= 0.45:
+        overbought_pen += 2.0
+
+    # Calibrate 7-day probability with empirical backtest + ex-dividend + anti-chase + self-calibrated bias/scale
+    raw_p7 = (0.72 * mc_prob_up_7d + 0.28 * bt["bt_win_rate"]) * prob_scale + prob_bias + ex_div_prob_adj - overbought_pen
     prob_up_7d = round(min(92.0, max(5.0, raw_p7)), 1)
     prob_down_7d = round(100.0 - prob_up_7d, 1)
     prob_up_14d = float(h14["prob_up"])
@@ -1365,6 +1445,8 @@ def compute_trade_signals(
         + bt["bt_win_rate"] * float(mp.get("bt_win_weight", 0.14))
         + news_score * float(mp.get("news_weight", 18.0))
         + float(np.clip(alpha_20d, -10.0, 15.0)) * 0.40
+        + ex_div_prob_adj * 0.5
+        - overbought_pen * 0.8
         - max(0.0, bias_ma20 - 10.0) * 1.2,
         2,
     )
@@ -1385,6 +1467,8 @@ def compute_trade_signals(
         "alpha_20d": alpha_20d,
         "bias_ma20": bias_ma20,
         "upper_wick_ratio": upper_wick,
+        "ex_div_prob_adj": ex_div_prob_adj,
+        "ex_div_status": ex_div_status,
         "predicted_up_days": predicted_up_days,
         "peak_date": peak_date,
         "expected_return_1d": h1["expected_return_pct"],
@@ -1711,10 +1795,11 @@ def _record_picks_for_today(picks: list[dict[str, Any]]) -> int:
     with _journal_lock:
         records = _load_journal_unlocked()
         existing_keys = {(r.get("buy_date"), r.get("symbol")) for r in records}
+        holding_syms = {r.get("symbol") for r in records if r.get("status") == "HOLDING"}
         klse_now = _get_latest_price("^KLSE")
         for s in picks:
             sym = s["symbol"]
-            if (today_str, sym) in existing_keys:
+            if (today_str, sym) in existing_keys or sym in holding_syms:
                 continue
             sig = s.get("signals") or {}
             b_price = round(float(s["price"]), 4)
@@ -1751,6 +1836,9 @@ def _auto_record_daily_if_empty(top_bullish: list[dict[str, Any]]) -> None:
     if now_myt.weekday() >= 5:
         return  # Never auto-buy on weekends when Bursa Malaysia is closed
     today_str = now_myt.strftime("%Y-%m-%d")
+    start_date = str(_load_model_params().get("journal_start_date", "") or "").strip()
+    if start_date and today_str < start_date:
+        return  # Wait until configured reset start date (e.g. tomorrow) before opening new positions
     with _journal_lock:
         records = _load_journal_unlocked()
         has_today = any(r.get("buy_date") == today_str for r in records)
