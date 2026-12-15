@@ -1,10 +1,10 @@
 {
   "global_stats": {
-    "total": 113,
-    "correct": 84,
-    "wrong": 29,
-    "pending": 24,
-    "accuracy_pct": 74.3
+    "total": 137,
+    "correct": 97,
+    "wrong": 40,
+    "pending": 23,
+    "accuracy_pct": 70.8
   },
   "archived_summary": {
     "correct": 0,
@@ -1495,9 +1495,9 @@
       }
     },
     "2026-12-15": {
-      "settled": false,
-      "correct": 0,
-      "wrong": 0,
+      "settled": true,
+      "correct": 13,
+      "wrong": 11,
       "predictions": {
         "7293.KL": {
           "ai_dir": "UP",
@@ -1508,7 +1508,7 @@
           "expected_return_7d": 4.54,
           "predicted_up_days": 4,
           "actual_chg_pct": -0.93,
-          "status": "PENDING"
+          "status": "WRONG"
         },
         "0302.KL": {
           "ai_dir": "UP",
@@ -1519,7 +1519,7 @@
           "expected_return_7d": 2.25,
           "predicted_up_days": 3,
           "actual_chg_pct": 1.41,
-          "status": "PENDING"
+          "status": "CORRECT"
         },
         "7035.KL": {
           "ai_dir": "DOWN",
@@ -1530,7 +1530,7 @@
           "expected_return_7d": -4.65,
           "predicted_up_days": 2,
           "actual_chg_pct": 0.0,
-          "status": "PENDING"
+          "status": "WRONG"
         },
         "4197.KL": {
           "ai_dir": "DOWN",
@@ -1541,7 +1541,7 @@
           "expected_return_7d": -6.22,
           "predicted_up_days": 2,
           "actual_chg_pct": 0.0,
-          "status": "PENDING"
+          "status": "WRONG"
         },
         "0321.KL": {
           "ai_dir": "UP",
@@ -1552,7 +1552,7 @@
           "expected_return_7d": 1.02,
           "predicted_up_days": 3,
           "actual_chg_pct": 0.0,
-          "status": "PENDING"
+          "status": "CORRECT"
         },
         "0318.KL": {
           "ai_dir": "UP",
@@ -1563,7 +1563,7 @@
           "expected_return_7d": 5.52,
           "predicted_up_days": 3,
           "actual_chg_pct": 4.63,
-          "status": "PENDING"
+          "status": "CORRECT"
         },
         "1155.KL": {
           "ai_dir": "DOWN",
@@ -1574,7 +1574,7 @@
           "expected_return_7d": -1.56,
           "predicted_up_days": 2,
           "actual_chg_pct": -0.1,
-          "status": "PENDING"
+          "status": "CORRECT"
         },
         "6483.KL": {
           "ai_dir": "UP",
@@ -1585,7 +1585,7 @@
           "expected_return_7d": -5.42,
           "predicted_up_days": 2,
           "actual_chg_pct": -1.89,
-          "status": "PENDING"
+          "status": "WRONG"
         },
         "3034.KL": {
           "ai_dir": "DOWN",
@@ -1596,7 +1596,7 @@
           "expected_return_7d": -4.77,
           "predicted_up_days": 2,
           "actual_chg_pct": -0.47,
-          "status": "PENDING"
+          "status": "CORRECT"
         },
         "7579.KL": {
           "ai_dir": "UP",
@@ -1607,7 +1607,7 @@
           "expected_return_7d": 1.63,
           "predicted_up_days": 2,
           "actual_chg_pct": -2.14,
-          "status": "PENDING"
+          "status": "WRONG"
         },
         "0286.KL": {
           "ai_dir": "DOWN",
@@ -1618,7 +1618,7 @@
           "expected_return_7d": -5.35,
           "predicted_up_days": 2,
           "actual_chg_pct": -1.72,
-          "status": "PENDING"
+          "status": "CORRECT"
         },
         "0193.KL": {
           "ai_dir": "UP",
@@ -1629,7 +1629,7 @@
           "expected_return_7d": 4.3,
           "predicted_up_days": 3,
           "actual_chg_pct": -1.33,
-          "status": "PENDING"
+          "status": "WRONG"
         },
         "5225.KL": {
           "ai_dir": "DOWN",
@@ -1640,7 +1640,7 @@
           "expected_return_7d": -3.36,
           "predicted_up_days": 2,
           "actual_chg_pct": -0.68,
-          "status": "PENDING"
+          "status": "CORRECT"
         },
         "5328.KL": {
           "ai_dir": "UP",
@@ -1651,7 +1651,7 @@
           "expected_return_7d": 2.92,
           "predicted_up_days": 3,
           "actual_chg_pct": -0.61,
-          "status": "PENDING"
+          "status": "WRONG"
         },
         "0040.KL": {
           "ai_dir": "DOWN",
@@ -1662,7 +1662,7 @@
           "expected_return_7d": -4.38,
           "predicted_up_days": 2,
           "actual_chg_pct": 0.0,
-          "status": "PENDING"
+          "status": "WRONG"
         },
         "5326.KL": {
           "ai_dir": "UP",
@@ -1673,7 +1673,7 @@
           "expected_return_7d": 0.42,
           "predicted_up_days": 4,
           "actual_chg_pct": 0.64,
-          "status": "PENDING"
+          "status": "CORRECT"
         },
         "0222.KL": {
           "ai_dir": "DOWN",
@@ -1684,7 +1684,7 @@
           "expected_return_7d": -3.07,
           "predicted_up_days": 2,
           "actual_chg_pct": -3.03,
-          "status": "PENDING"
+          "status": "CORRECT"
         },
         "5038.KL": {
           "ai_dir": "DOWN",
@@ -1695,7 +1695,7 @@
           "expected_return_7d": -3.83,
           "predicted_up_days": 2,
           "actual_chg_pct": -0.43,
-          "status": "PENDING"
+          "status": "CORRECT"
         },
         "7103.KL": {
           "ai_dir": "UP",
@@ -1706,7 +1706,7 @@
           "expected_return_7d": 0.19,
           "predicted_up_days": 4,
           "actual_chg_pct": -0.52,
-          "status": "PENDING"
+          "status": "WRONG"
         },
         "0388.KL": {
           "ai_dir": "UP",
@@ -1717,7 +1717,7 @@
           "expected_return_7d": 1.55,
           "predicted_up_days": 4,
           "actual_chg_pct": 0.0,
-          "status": "PENDING"
+          "status": "CORRECT"
         },
         "7228.KL": {
           "ai_dir": "UP",
@@ -1728,7 +1728,7 @@
           "expected_return_7d": 4.62,
           "predicted_up_days": 5,
           "actual_chg_pct": 0.0,
-          "status": "PENDING"
+          "status": "CORRECT"
         },
         "0396.KL": {
           "ai_dir": "UP",
@@ -1739,7 +1739,7 @@
           "expected_return_7d": 1.5,
           "predicted_up_days": 3,
           "actual_chg_pct": -3.06,
-          "status": "PENDING"
+          "status": "WRONG"
         },
         "5041.KL": {
           "ai_dir": "DOWN",
@@ -1750,7 +1750,7 @@
           "expected_return_7d": -4.47,
           "predicted_up_days": 2,
           "actual_chg_pct": -0.59,
-          "status": "PENDING"
+          "status": "CORRECT"
         },
         "4162.KL": {
           "ai_dir": "UP",
@@ -1761,7 +1761,7 @@
           "expected_return_7d": -4.88,
           "predicted_up_days": 2,
           "actual_chg_pct": -0.33,
-          "status": "PENDING"
+          "status": "WRONG"
         }
       },
       "custom_deep": {
@@ -1808,6 +1808,308 @@
           "action": "逢高减仓",
           "deep_summary": "马股十连跌且权证新发对盈利贡献有限，蓝筹权重承压叠加量化偏空，料弱势调整3日。",
           "model": "gemini-4-hydrogen"
+        }
+      }
+    },
+    "2026-12-16": {
+      "settled": false,
+      "correct": 0,
+      "wrong": 0,
+      "predictions": {
+        "0321.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 73.0,
+          "today_exp_ret": 0.48,
+          "ai_action": "HOLD",
+          "prob_up_7d": 75.2,
+          "expected_return_7d": 2.39,
+          "predicted_up_days": 2,
+          "actual_chg_pct": 0.59,
+          "status": "PENDING"
+        },
+        "5041.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 30.0,
+          "today_exp_ret": -0.61,
+          "ai_action": "HOLD",
+          "prob_up_7d": 31.0,
+          "expected_return_7d": -2.53,
+          "predicted_up_days": 1,
+          "actual_chg_pct": 0.0,
+          "status": "PENDING"
+        },
+        "5336.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 29.5,
+          "today_exp_ret": -0.94,
+          "ai_action": "HOLD",
+          "prob_up_7d": 27.7,
+          "expected_return_7d": -3.86,
+          "predicted_up_days": 1,
+          "actual_chg_pct": 0.0,
+          "status": "PENDING"
+        },
+        "6633.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 64.0,
+          "today_exp_ret": 0.59,
+          "ai_action": "HOLD",
+          "prob_up_7d": 67.1,
+          "expected_return_7d": 3.06,
+          "predicted_up_days": 3,
+          "actual_chg_pct": 2.03,
+          "status": "PENDING"
+        },
+        "0388.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 80.0,
+          "today_exp_ret": 0.59,
+          "ai_action": "HOLD",
+          "prob_up_7d": 80.2,
+          "expected_return_7d": 2.62,
+          "predicted_up_days": 2,
+          "actual_chg_pct": 0.0,
+          "status": "PENDING"
+        },
+        "5326.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 52.5,
+          "today_exp_ret": 0.14,
+          "ai_action": "HOLD",
+          "prob_up_7d": 46.8,
+          "expected_return_7d": 0.29,
+          "predicted_up_days": 6,
+          "actual_chg_pct": -1.26,
+          "status": "PENDING"
+        },
+        "5306.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 67.0,
+          "today_exp_ret": 1.25,
+          "ai_action": "HOLD",
+          "prob_up_7d": 67.3,
+          "expected_return_7d": 4.59,
+          "predicted_up_days": 4,
+          "actual_chg_pct": 0.5,
+          "status": "PENDING"
+        },
+        "7105.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 9.0,
+          "today_exp_ret": -0.64,
+          "ai_action": "HOLD",
+          "prob_up_7d": 8.5,
+          "expected_return_7d": -2.75,
+          "predicted_up_days": 1,
+          "actual_chg_pct": -0.92,
+          "status": "PENDING"
+        },
+        "0299.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 62.0,
+          "today_exp_ret": 0.91,
+          "ai_action": "HOLD",
+          "prob_up_7d": 61.8,
+          "expected_return_7d": 4.47,
+          "predicted_up_days": 4,
+          "actual_chg_pct": 2.11,
+          "status": "PENDING"
+        },
+        "7216.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 15.5,
+          "today_exp_ret": -1.68,
+          "ai_action": "HOLD",
+          "prob_up_7d": 18.1,
+          "expected_return_7d": -5.64,
+          "predicted_up_days": 1,
+          "actual_chg_pct": -4.27,
+          "status": "PENDING"
+        },
+        "1619.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 76.0,
+          "today_exp_ret": 1.44,
+          "ai_action": "HOLD",
+          "prob_up_7d": 72.3,
+          "expected_return_7d": 5.71,
+          "predicted_up_days": 3,
+          "actual_chg_pct": 7.18,
+          "status": "PENDING"
+        },
+        "7163.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 72.0,
+          "today_exp_ret": 0.55,
+          "ai_action": "HOLD",
+          "prob_up_7d": 72.1,
+          "expected_return_7d": 2.39,
+          "predicted_up_days": 2,
+          "actual_chg_pct": 0.0,
+          "status": "PENDING"
+        },
+        "3034.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 19.0,
+          "today_exp_ret": -1.01,
+          "ai_action": "HOLD",
+          "prob_up_7d": 20.1,
+          "expected_return_7d": -4.65,
+          "predicted_up_days": 1,
+          "actual_chg_pct": -0.46,
+          "status": "PENDING"
+        },
+        "1155.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 27.0,
+          "today_exp_ret": -0.52,
+          "ai_action": "HOLD",
+          "prob_up_7d": 25.2,
+          "expected_return_7d": -2.42,
+          "predicted_up_days": 1,
+          "actual_chg_pct": -0.7,
+          "status": "PENDING"
+        },
+        "5110.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 29.5,
+          "today_exp_ret": -0.38,
+          "ai_action": "HOLD",
+          "prob_up_7d": 24.9,
+          "expected_return_7d": -2.27,
+          "predicted_up_days": 1,
+          "actual_chg_pct": 0.0,
+          "status": "PENDING"
+        },
+        "0302.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 69.5,
+          "today_exp_ret": 1.01,
+          "ai_action": "HOLD",
+          "prob_up_7d": 66.6,
+          "expected_return_7d": 4.57,
+          "predicted_up_days": 3,
+          "actual_chg_pct": 1.41,
+          "status": "PENDING"
+        },
+        "5102.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 67.0,
+          "today_exp_ret": 1.24,
+          "ai_action": "HOLD",
+          "prob_up_7d": 75.3,
+          "expected_return_7d": 5.22,
+          "predicted_up_days": 4,
+          "actual_chg_pct": 1.27,
+          "status": "PENDING"
+        },
+        "5125.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 28.5,
+          "today_exp_ret": -0.55,
+          "ai_action": "HOLD",
+          "prob_up_7d": 19.8,
+          "expected_return_7d": -2.31,
+          "predicted_up_days": 1,
+          "actual_chg_pct": -0.76,
+          "status": "PENDING"
+        },
+        "5038.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 35.0,
+          "today_exp_ret": -0.5,
+          "ai_action": "HOLD",
+          "prob_up_7d": 21.5,
+          "expected_return_7d": -2.76,
+          "predicted_up_days": 1,
+          "actual_chg_pct": 0.0,
+          "status": "PENDING"
+        },
+        "5225.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 21.0,
+          "today_exp_ret": -0.89,
+          "ai_action": "HOLD",
+          "prob_up_7d": 15.4,
+          "expected_return_7d": -3.59,
+          "predicted_up_days": 1,
+          "actual_chg_pct": -0.54,
+          "status": "PENDING"
+        },
+        "7103.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 55.5,
+          "today_exp_ret": 0.39,
+          "ai_action": "HOLD",
+          "prob_up_7d": 52.8,
+          "expected_return_7d": 1.53,
+          "predicted_up_days": 2,
+          "actual_chg_pct": 0.79,
+          "status": "PENDING"
+        },
+        "1066.KL": {
+          "ai_dir": "DOWN",
+          "today_prob_up": 27.5,
+          "today_exp_ret": -0.69,
+          "ai_action": "HOLD",
+          "prob_up_7d": 19.3,
+          "expected_return_7d": -2.74,
+          "predicted_up_days": 1,
+          "actual_chg_pct": 0.42,
+          "status": "PENDING"
+        },
+        "5142.KL": {
+          "ai_dir": "UP",
+          "today_prob_up": 65.0,
+          "today_exp_ret": 1.23,
+          "ai_action": "HOLD",
+          "prob_up_7d": 67.0,
+          "expected_return_7d": 5.26,
+          "predicted_up_days": 5,
+          "actual_chg_pct": 0.63,
+          "status": "PENDING"
+        }
+      },
+      "custom_deep": {
+        "5041.KL": {
+          "today_dir": "DOWN",
+          "today_prob_up": 30.0,
+          "today_exp_ret": -0.61,
+          "sustain_dir": "跌",
+          "sustain_days": 1,
+          "sustain_exp_ret": -2.53,
+          "action": "观望",
+          "deep_summary": "马股宏观偏空，个股新闻利好，量化模型预计跌势维持约1个交易日。"
+        },
+        "5326.KL": {
+          "today_dir": "UP",
+          "today_prob_up": 52.5,
+          "today_exp_ret": 0.14,
+          "sustain_dir": "涨",
+          "sustain_days": 6,
+          "sustain_exp_ret": 1.0,
+          "action": "继续持有",
+          "deep_summary": "马股宏观偏空，个股新闻中性，量化模型预计涨势维持约6个交易日。"
+        },
+        "7103.KL": {
+          "today_dir": "UP",
+          "today_prob_up": 55.5,
+          "today_exp_ret": 0.39,
+          "sustain_dir": "涨",
+          "sustain_days": 2,
+          "sustain_exp_ret": 1.53,
+          "action": "继续持有",
+          "deep_summary": "马股宏观偏空，个股新闻利好，量化模型预计涨势维持约2个交易日。"
+        },
+        "1155.KL": {
+          "today_dir": "DOWN",
+          "today_prob_up": 27.0,
+          "today_exp_ret": -0.52,
+          "sustain_dir": "跌",
+          "sustain_days": 1,
+          "sustain_exp_ret": -2.42,
+          "action": "观望",
+          "deep_summary": "马股宏观偏空，个股新闻利空，量化模型预计跌势维持约1个交易日。"
         }
       }
     }
