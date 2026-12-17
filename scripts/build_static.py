@@ -103,7 +103,7 @@ def _update_ai_accuracy_ledger(
             else:
                 preds[sym]["actual_chg_pct"] = float(item.get("change_pct", 0.0))
 
-    if now_myt.weekday() < 5 and not is_after_close and custom_deep:
+    if now_myt.weekday() < 5 and 7 <= now_myt.hour and not is_after_close and custom_deep:
         day_entry = daily.setdefault(today_str, {"settled": False, "correct": 0, "wrong": 0, "predictions": {}})
         preds = day_entry.setdefault("predictions", {})
         c_deep_map = day_entry.setdefault("custom_deep", {})
@@ -425,11 +425,11 @@ def main() -> None:
         except Exception as exc:
             logger.warning("Failed to load morning AI predictions: %s", exc)
 
-    is_premarket = (now_myt.weekday() < 5 and now_myt.hour < 9) or (
-        now_myt.weekday() < 5 and now_myt.hour < 17 and len(today_preds) == 0
+    is_premarket = (now_myt.weekday() < 5 and 7 <= now_myt.hour < 9) or (
+        now_myt.weekday() < 5 and 7 <= now_myt.hour < 17 and len(today_preds) == 0
     )
     need_custom_deep = bool(custom_syms) and (
-        is_premarket or (now_myt.weekday() < 5 and now_myt.hour < 17 and any(s not in today_custom_deep for s in custom_syms))
+        is_premarket or (now_myt.weekday() < 5 and 7 <= now_myt.hour < 17 and any(s not in today_custom_deep for s in custom_syms))
     )
     ai_scores: dict[str, dict[str, Any]] = {}
     if is_premarket:
@@ -554,6 +554,7 @@ def main() -> None:
         and not (s["volume_ratio"] > 2.0 and s["signals"].get("upper_wick_ratio", 0.0) > 0.60)
         and s["signals"].get("bt_win_rate", 50.0) >= min_bt_win
         and s["signals"].get("ai_action", "HOLD") != "SELL"
+        and s["signals"].get("today_dir", "UP") == "UP"
         and (s.get("news_sentiment") or {}).get("score", 0.0) >= -0.05
     ]
     if len(bullish_candidates) < 10:
@@ -601,9 +602,9 @@ def main() -> None:
 
     top_bearish = sorted(liquid_indiv, key=lambda x: x["signals"]["bearish_rank_score"], reverse=True)[:10]
 
-    # Run autonomous daily 1-share buy & auto-sell evaluation
+    # Run autonomous daily buy (AI-filtered & defensive-capped) & auto-sell evaluation
     if top_bullish:
-        backend._auto_record_daily_if_empty(top_bullish)
+        backend._auto_record_daily_if_empty(top_bullish, is_defensive=bool(market_regime.get("is_defensive", False)))
         bearish_syms = {s["symbol"] for s in top_bearish}
         backend._auto_evaluate_and_sell(bearish_syms)
 

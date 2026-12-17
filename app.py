@@ -1788,20 +1788,29 @@ def _save_journal_unlocked(records: list[dict[str, Any]]) -> None:
         json.dump(records, f, ensure_ascii=False, indent=2)
 
 
-def _record_picks_for_today(picks: list[dict[str, Any]]) -> int:
-    """Record 1 share per pick for today (MYT), deduplicated by (buy_date, symbol)."""
+def _record_picks_for_today(picks: list[dict[str, Any]], is_defensive: bool = False) -> int:
+    """Record 1 lot (100 shares) per pick for today (MYT), AI-filtered & deduplicated."""
     today_str = datetime.now(MYT).strftime("%Y-%m-%d")
     added = 0
+    max_buys = 5 if is_defensive else 10
     with _journal_lock:
         records = _load_journal_unlocked()
         existing_keys = {(r.get("buy_date"), r.get("symbol")) for r in records}
         holding_syms = {r.get("symbol") for r in records if r.get("status") == "HOLDING"}
         klse_now = _get_latest_price("^KLSE")
         for s in picks:
+            if added >= max_buys:
+                break
             sym = s["symbol"]
             if (today_str, sym) in existing_keys or sym in holding_syms:
                 continue
             sig = s.get("signals") or {}
+            # AI co-filter: skip auto-buy if AI predicts DOWN today or SELL
+            if sig.get("today_dir", "UP") != "UP" or sig.get("ai_action", "HOLD") == "SELL":
+                continue
+            # Defensive market filter: only buy strong alpha & high-probability leaders
+            if is_defensive and (float(sig.get("prob_up_7d") or 0) < 68.0 or float(sig.get("alpha_20d") or 0) <= 0.0):
+                continue
             b_price = round(float(s["price"]), 4)
             records.append(
                 {
@@ -1831,10 +1840,10 @@ def _record_picks_for_today(picks: list[dict[str, Any]]) -> int:
     return added
 
 
-def _auto_record_daily_if_empty(top_bullish: list[dict[str, Any]]) -> None:
+def _auto_record_daily_if_empty(top_bullish: list[dict[str, Any]], is_defensive: bool = False) -> None:
     now_myt = datetime.now(MYT)
-    if now_myt.weekday() >= 5:
-        return  # Never auto-buy on weekends when Bursa Malaysia is closed
+    if now_myt.weekday() >= 5 or now_myt.hour < 7:
+        return  # Never auto-buy on weekends or delayed overnight runs (00:00-06:59 MYT)
     today_str = now_myt.strftime("%Y-%m-%d")
     start_date = str(_load_model_params().get("journal_start_date", "") or "").strip()
     if start_date and today_str < start_date:
@@ -1843,7 +1852,7 @@ def _auto_record_daily_if_empty(top_bullish: list[dict[str, Any]]) -> None:
         records = _load_journal_unlocked()
         has_today = any(r.get("buy_date") == today_str for r in records)
     if not has_today:
-        _record_picks_for_today(top_bullish)
+        _record_picks_for_today(top_bullish, is_defensive=is_defensive)
 
 
 def _count_trading_days(start_dt: Any, end_dt: Any) -> int:
