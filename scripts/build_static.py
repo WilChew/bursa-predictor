@@ -609,11 +609,11 @@ def main() -> None:
 
     top_bearish = sorted(liquid_indiv, key=lambda x: x["signals"]["bearish_rank_score"], reverse=True)[:10]
 
-    # Settle matured positions first, then record today's AI-filtered picks
+    # Settle matured positions first, then record all Top 10 bullish picks so journal matches predictions 100%
     if top_bullish:
         bearish_syms = {s["symbol"] for s in top_bearish}
         backend._auto_evaluate_and_sell(bearish_syms)
-        backend._auto_record_daily_if_empty(top_bullish, is_defensive=bool(market_regime.get("is_defensive", False)))
+        backend._auto_record_daily_if_empty(top_bullish)
 
     # Build journal snapshot using backend endpoint logic
     with backend.app.test_request_context("/api/journal"):
