@@ -339,7 +339,7 @@ def main() -> None:
 
     # Pre-select top 35 bullish, top 20 bearish, top 25 most liquid blue-chips, plus user's custom watchlist
     pre_bull = sorted(
-        [s for s in liquid_indiv if 2 <= s["signals"]["predicted_up_days"] <= 7],
+        [s for s in liquid_indiv if 1 <= s["signals"]["predicted_up_days"] <= 7],
         key=lambda x: x["signals"]["bullish_rank_score"],
         reverse=True,
     )[:35]
@@ -487,7 +487,7 @@ def main() -> None:
                 old_p7 = float(item["signals"]["prob_up_7d"])
                 new_p7 = round(max(5.0, min(92.0, float(ai.get("prob_up_7d", old_p7)))), 1)
                 new_ret = round(float(ai.get("expected_return_7d", item["signals"]["expected_return_7d"])), 2)
-                new_days = max(2, min(7, int(ai.get("predicted_up_days", item["signals"]["predicted_up_days"]))))
+                new_days = max(1, min(7, int(ai.get("predicted_up_days", item["signals"]["predicted_up_days"]))))
                 item["signals"]["prob_up_7d"] = new_p7
                 item["signals"]["prob_down_7d"] = round(100.0 - new_p7, 1)
                 item["signals"]["expected_return_7d"] = new_ret
@@ -496,6 +496,10 @@ def main() -> None:
                     gain_pct = round(max(2.0, new_ret), 2)
                     item["signals"]["target_gain_pct"] = gain_pct
                     item["signals"]["target_sell_price"] = round(float(item["price"]) * (1.0 + gain_pct / 100.0), 3)
+                item["signals"]["sell_timing"] = (
+                    f"AI 建议持有 {new_days} 个交易日，"
+                    f"目标 {item['signals']['target_sell_price']:.3f} (+{item['signals']['target_gain_pct']}%) 自动止盈"
+                )
                 item["signals"]["ai_action"] = ai_act
                 item["signals"]["today_dir"] = str(ai.get("today_dir", "UP"))
                 item["signals"]["today_prob_up"] = float(ai.get("today_prob_up", item["signals"].get("prob_up_1d", 50.0)))
@@ -549,7 +553,7 @@ def main() -> None:
     bullish_candidates = [
         s
         for s in liquid_indiv
-        if 2 <= s["signals"]["predicted_up_days"] <= 7
+        if 1 <= s["signals"]["predicted_up_days"] <= 7
         and s["signals"]["expected_return_7d"] > 0
         and s.get("change_pct", 0.0) >= 0.0
         and s["rsi_14"] <= 72
@@ -564,7 +568,7 @@ def main() -> None:
         bullish_candidates = [
             s
             for s in liquid_indiv
-            if 2 <= s["signals"]["predicted_up_days"] <= 7
+            if 1 <= s["signals"]["predicted_up_days"] <= 7
             and s["signals"]["expected_return_7d"] > 0
             and s.get("change_pct", 0.0) >= -0.5
             and s["signals"].get("bias_ma20", 0.0) <= 18.0
@@ -575,7 +579,7 @@ def main() -> None:
         bullish_candidates = [
             s
             for s in liquid_indiv
-            if 2 <= s["signals"]["predicted_up_days"] <= 7
+            if 1 <= s["signals"]["predicted_up_days"] <= 7
             and s["signals"].get("ai_action", "HOLD") != "SELL"
         ]
 

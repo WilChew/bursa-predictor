@@ -533,7 +533,7 @@ def batch_analyze_news_with_gemini(
         '  "action": "BUY" | "HOLD" | "SELL";\n'
         '  "prob_up_7d": number (5.0 to 92.0) — your judged 7-day upside probability %;\n'
         '  "expected_return_7d": number (-20.0 to +25.0) — your judged 7-day expected return % (positive for gains, negative for drops);\n'
-        '  "predicted_up_days": integer (2 to 7) — optimal holding/upside trading days;\n'
+        '  "predicted_up_days": integer (1 to 7) — optimal holding/upside trading days (min 1);\n'
         '  "today_dir": "UP" | "DOWN" — pre-market/intraday judgment for TODAY\'s direction;\n'
         '  "today_prob_up": number (10.0 to 90.0) — probability % that TODAY closes higher;\n'
         '  "today_exp_ret": number (-8.0 to +8.0) — expected % move for TODAY;\n'
@@ -600,7 +600,7 @@ def batch_analyze_news_with_gemini(
                             "action": act,
                             "prob_up_7d": round(max(5.0, min(92.0, p7_val)), 1),
                             "expected_return_7d": round(max(-20.0, min(25.0, ret_val)), 2),
-                            "predicted_up_days": max(2, min(7, days_val)),
+                            "predicted_up_days": max(1, min(7, days_val)),
                             "today_dir": t_dir,
                             "today_prob_up": t_prob,
                             "today_exp_ret": t_ret,
@@ -1400,7 +1400,7 @@ def compute_trade_signals(
     prob_up_14d = float(h14["prob_up"])
 
     raw_peak_day = int(forecast.get("peak_day", 1))
-    predicted_up_days = max(2, min(7, raw_peak_day + peak_day_offset)) if raw_peak_day >= 2 else raw_peak_day
+    predicted_up_days = max(1, min(7, raw_peak_day + peak_day_offset))
     peak_date = str(forecast.get("peak_date", ""))
     peak_price = float(forecast.get("peak_price", price))
 
@@ -1414,7 +1414,7 @@ def compute_trade_signals(
     stop_pct = min(0.065, max(0.035, daily_vol * 2.5))
     stop_loss_price = round(price * (1.0 - stop_pct), 3)
 
-    if predicted_up_days >= 2:
+    if predicted_up_days >= 1:
         sell_timing = (
             f"建议持有约 {predicted_up_days} 个交易日（至 {peak_date} 附近），"
             f"目标 {target_sell_price:.3f} (+{target_gain_pct}%) 自动止盈"
@@ -1720,15 +1720,15 @@ def scan_watchlist() -> Any:
     if len(liquid_indiv) < 20:
         liquid_indiv = [s for s in all_results if not s["symbol"].startswith("^")]
 
-    # Only include 2-7 day bullish stocks in Top 10 Bullish
+    # Only include 1-7 day bullish stocks in Top 10 Bullish
     bullish_candidates = [
         s
         for s in liquid_indiv
-        if 2 <= s["signals"]["predicted_up_days"] <= 7 and s["signals"]["expected_return_7d"] > 0
+        if 1 <= s["signals"]["predicted_up_days"] <= 7 and s["signals"]["expected_return_7d"] > 0
     ]
     if len(bullish_candidates) < 10:
         bullish_candidates = [
-            s for s in liquid_indiv if 2 <= s["signals"]["predicted_up_days"] <= 7
+            s for s in liquid_indiv if 1 <= s["signals"]["predicted_up_days"] <= 7
         ]
 
     top_bullish = sorted(
@@ -1888,7 +1888,7 @@ def _auto_evaluate_and_sell(bearish_symbols: set[str] | None = None) -> int:
             if live_price is None:
                 continue
 
-            pred_days = max(2, int(r.get("predicted_up_days") or 4))
+            pred_days = max(1, int(r.get("predicted_up_days") or 3))
             try:
                 buy_dt = datetime.strptime(r["buy_date"], "%Y-%m-%d").date()
                 held_trading_days = _count_trading_days(buy_dt, today_dt)
@@ -2212,10 +2212,10 @@ def record_journal_picks() -> Any:
     bullish_candidates = [
         s
         for s in liquid_indiv
-        if s["signals"]["predicted_up_days"] >= 2 and s["signals"]["expected_return_7d"] > 0
+        if s["signals"]["predicted_up_days"] >= 1 and s["signals"]["expected_return_7d"] > 0
     ]
     if len(bullish_candidates) < 10:
-        bullish_candidates = [s for s in liquid_indiv if s["signals"]["predicted_up_days"] >= 2]
+        bullish_candidates = [s for s in liquid_indiv if s["signals"]["predicted_up_days"] >= 1]
     top_bullish = sorted(bullish_candidates, key=lambda x: x["signals"]["bullish_rank_score"], reverse=True)[:10]
 
     if not top_bullish:
