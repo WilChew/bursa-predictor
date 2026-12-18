@@ -138,12 +138,15 @@ def _update_ai_accuracy_ledger(
                 rec["actual_chg_pct"] = float(results_map[sym].get("change_pct", 0.0))
             if should_settle:
                 chg = float(rec.get("actual_chg_pct", 0.0))
-                is_ok = (rec.get("ai_dir") == "UP" and chg >= 0.0) or (rec.get("ai_dir") == "DOWN" and chg < 0.0)
-                rec["status"] = "CORRECT" if is_ok else "WRONG"
-                if is_ok:
-                    c_cnt += 1
+                if abs(chg) < 0.01:
+                    rec["status"] = "FLAT"
                 else:
-                    w_cnt += 1
+                    is_ok = (rec.get("ai_dir") == "UP" and chg > 0.0) or (rec.get("ai_dir") == "DOWN" and chg < 0.0)
+                    rec["status"] = "CORRECT" if is_ok else "WRONG"
+                    if is_ok:
+                        c_cnt += 1
+                    else:
+                        w_cnt += 1
             else:
                 rec["status"] = "PENDING"
         if should_settle:
@@ -602,11 +605,11 @@ def main() -> None:
 
     top_bearish = sorted(liquid_indiv, key=lambda x: x["signals"]["bearish_rank_score"], reverse=True)[:10]
 
-    # Run autonomous daily buy (AI-filtered & defensive-capped) & auto-sell evaluation
+    # Settle matured positions first, then record today's AI-filtered picks
     if top_bullish:
-        backend._auto_record_daily_if_empty(top_bullish, is_defensive=bool(market_regime.get("is_defensive", False)))
         bearish_syms = {s["symbol"] for s in top_bearish}
         backend._auto_evaluate_and_sell(bearish_syms)
+        backend._auto_record_daily_if_empty(top_bullish, is_defensive=bool(market_regime.get("is_defensive", False)))
 
     # Build journal snapshot using backend endpoint logic
     with backend.app.test_request_context("/api/journal"):

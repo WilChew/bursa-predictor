@@ -592,9 +592,8 @@ def batch_analyze_news_with_gemini(
                         days_val = int(round(float(val.get("predicted_up_days", base_days))))
                         t_prob = float(val.get("today_prob_up", 55.0 if act == "BUY" else (42.0 if act == "SELL" else 50.0)))
                         t_prob = round(max(10.0, min(90.0, t_prob)), 1)
-                        t_dir = str(val.get("today_dir", "UP" if t_prob >= 50.0 else "DOWN")).strip().upper()
-                        if t_dir not in ("UP", "DOWN"):
-                            t_dir = "UP" if t_prob >= 50.0 else "DOWN"
+                        # Ensure direction and probability never contradict each other
+                        t_dir = "UP" if t_prob >= 50.0 else "DOWN"
                         t_ret = float(val.get("today_exp_ret", 0.5 if t_dir == "UP" else -0.5))
                         t_ret = round(max(-8.0, min(8.0, t_ret)), 2)
                         out[sym] = {
@@ -1808,8 +1807,11 @@ def _record_picks_for_today(picks: list[dict[str, Any]], is_defensive: bool = Fa
             # AI co-filter: skip auto-buy if AI predicts DOWN today or SELL
             if sig.get("today_dir", "UP") != "UP" or sig.get("ai_action", "HOLD") == "SELL":
                 continue
-            # Defensive market filter: only buy strong alpha & high-probability leaders
-            if is_defensive and (float(sig.get("prob_up_7d") or 0) < 68.0 or float(sig.get("alpha_20d") or 0) <= 0.0):
+            p7_val = float(sig.get("prob_up_7d") or 0)
+            # Minimum 7-day probability gate (>=60% normal, >=65% + positive alpha in defensive mode)
+            if p7_val < 60.0:
+                continue
+            if is_defensive and (p7_val < 65.0 or float(sig.get("alpha_20d") or 0) <= 0.0):
                 continue
             b_price = round(float(s["price"]), 4)
             records.append(
