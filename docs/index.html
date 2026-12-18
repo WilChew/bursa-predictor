@@ -886,7 +886,13 @@
           </div>
 
           <div class="chart-toolbar">
-            <div class="segmented" role="group" aria-label="预测周期">
+            <div class="segmented" role="group" aria-label="预测周期" style="flex-wrap:wrap;">
+              <button type="button" class="seg-btn" data-horizon="1">1 天</button>
+              <button type="button" class="seg-btn" data-horizon="2">2 天</button>
+              <button type="button" class="seg-btn" data-horizon="3">3 天</button>
+              <button type="button" class="seg-btn" data-horizon="4">4 天</button>
+              <button type="button" class="seg-btn" data-horizon="5">5 天</button>
+              <button type="button" class="seg-btn" data-horizon="6">6 天</button>
               <button type="button" class="seg-btn active" data-horizon="7">7 天</button>
               <button type="button" class="seg-btn" data-horizon="14">14 天</button>
               <button type="button" class="seg-btn" data-horizon="30">30 天</button>
@@ -1455,7 +1461,7 @@
       }
 
       const horizons = {};
-      for (const h of [7, 14, 30]) {
+      for (const h of [1, 2, 3, 4, 5, 6, 7, 14, 30]) {
         const idx = Math.min(h, horizonDays) - 1;
         const col = paths.map((r) => r[idx]);
         const probUp = Number(((col.filter((v) => v > s0).length / nPaths) * 100.0).toFixed(1));

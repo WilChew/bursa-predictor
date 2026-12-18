@@ -1187,7 +1187,7 @@ def run_forecast_model(
         )
 
     horizons_summary: dict[str, dict[str, Any]] = {}
-    for h in (1, 7, 14, 30):
+    for h in (1, 2, 3, 4, 5, 6, 7, 14, 30):
         idx = min(h, horizon_days) - 1
         end_prices = paths[:, idx]
         prob_up = float(np.mean(end_prices > s0) * 100.0)
@@ -1213,8 +1213,8 @@ def run_forecast_model(
     raw_peak_idx = int(np.argmax(p50_7d))
     target_7d_ref = max(s0 * 1.02, float(p65_7d[win_7 - 1]) * 0.985)
 
-    # First day in 2..7 where P65 hits target, capped by RSI overboughtness (hotter RSI -> earlier exit)
-    hit_indices = [i for i in range(1, win_7) if float(p65_7d[i]) >= target_7d_ref]
+    # First day in 1..7 where P65 hits target, capped by RSI overboughtness (hotter RSI -> earlier exit)
+    hit_indices = [i for i in range(0, win_7) if float(p65_7d[i]) >= target_7d_ref]
     if hit_indices:
         peak_idx = hit_indices[0]
     else:
