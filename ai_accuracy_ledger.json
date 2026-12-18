@@ -24,7 +24,7 @@
           "prob_up_7d": 60.9,
           "expected_return_7d": 1.06,
           "predicted_up_days": 4,
-          "actual_chg_pct": 0.85,
+          "actual_chg_pct": 0.96,
           "status": "PENDING"
         },
         "0396.KL": {
@@ -46,7 +46,7 @@
           "prob_up_7d": 66.0,
           "expected_return_7d": 3.26,
           "predicted_up_days": 5,
-          "actual_chg_pct": 0.0,
+          "actual_chg_pct": 0.34,
           "status": "PENDING"
         },
         "1155.KL": {
@@ -79,7 +79,7 @@
           "prob_up_7d": 14.0,
           "expected_return_7d": -3.99,
           "predicted_up_days": 1,
-          "actual_chg_pct": -0.56,
+          "actual_chg_pct": -0.85,
           "status": "PENDING"
         },
         "5681.KL": {
@@ -90,7 +90,7 @@
           "prob_up_7d": 20.3,
           "expected_return_7d": -2.97,
           "predicted_up_days": 1,
-          "actual_chg_pct": 0.21,
+          "actual_chg_pct": 0.42,
           "status": "PENDING"
         },
         "5246.KL": {
@@ -178,7 +178,7 @@
           "prob_up_7d": 11.2,
           "expected_return_7d": -3.95,
           "predicted_up_days": 1,
-          "actual_chg_pct": -0.33,
+          "actual_chg_pct": -0.66,
           "status": "PENDING"
         },
         "0222.KL": {
@@ -211,7 +211,7 @@
           "prob_up_7d": 69.4,
           "expected_return_7d": 4.08,
           "predicted_up_days": 5,
-          "actual_chg_pct": 1.24,
+          "actual_chg_pct": 0.62,
           "status": "PENDING"
         },
         "5347.KL": {
@@ -222,7 +222,7 @@
           "prob_up_7d": 19.8,
           "expected_return_7d": -2.86,
           "predicted_up_days": 1,
-          "actual_chg_pct": -0.33,
+          "actual_chg_pct": -0.16,
           "status": "PENDING"
         },
         "5326.KL": {
@@ -255,7 +255,7 @@
           "prob_up_7d": 56.1,
           "expected_return_7d": 2.35,
           "predicted_up_days": 6,
-          "actual_chg_pct": -0.59,
+          "actual_chg_pct": -1.18,
           "status": "PENDING"
         }
       },
