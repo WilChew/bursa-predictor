@@ -28,11 +28,11 @@
     "holding_count": 21,
     "closed_count": 3,
     "invested_myr": 2882.5,
-    "daily_pnl_myr": 2.0,
-    "daily_pnl_pct": 0.07,
-    "cumulative_pnl_myr": -15.0,
-    "cumulative_return_pct": -0.52,
-    "win_positions": 7,
-    "loss_positions": 12
+    "daily_pnl_myr": -22.0,
+    "daily_pnl_pct": -0.77,
+    "cumulative_pnl_myr": -39.0,
+    "cumulative_return_pct": -1.35,
+    "win_positions": 6,
+    "loss_positions": 14
   }
 }
