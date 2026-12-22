@@ -25,14 +25,14 @@
   },
   "2026-12-22": {
     "date": "2026-12-22",
-    "holding_count": 14,
+    "holding_count": 21,
     "closed_count": 3,
-    "invested_myr": 1718.5,
-    "daily_pnl_myr": -5.5,
-    "daily_pnl_pct": -0.32,
-    "cumulative_pnl_myr": -26.5,
-    "cumulative_return_pct": -1.54,
-    "win_positions": 2,
-    "loss_positions": 8
+    "invested_myr": 2882.5,
+    "daily_pnl_myr": -7.5,
+    "daily_pnl_pct": -0.26,
+    "cumulative_pnl_myr": -24.5,
+    "cumulative_return_pct": -0.85,
+    "win_positions": 4,
+    "loss_positions": 11
   }
 }
