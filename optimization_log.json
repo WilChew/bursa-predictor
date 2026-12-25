@@ -26,5 +26,12 @@
       "bt_win_weight": 0.14,
       "last_closed_win_rate": null
     }
+  },
+  {
+    "timestamp": "2026-12-25 11:23:36 MYT",
+    "action": "ROLLED_BACK",
+    "closed_count": 20,
+    "actual_win_rate": 15.0,
+    "reason": "胜率从 28.6% 降至 15.0%，自动回滚至 v1"
   }
 ]
