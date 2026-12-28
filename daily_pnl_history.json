@@ -94,5 +94,17 @@
     "cumulative_return_pct": -1.72,
     "win_positions": 9,
     "loss_positions": 26
+  },
+  "2026-12-29": {
+    "date": "2026-12-29",
+    "holding_count": 16,
+    "closed_count": 31,
+    "invested_myr": 5229.0,
+    "daily_pnl_myr": 22.5,
+    "daily_pnl_pct": 0.98,
+    "cumulative_pnl_myr": -77.5,
+    "cumulative_return_pct": -1.48,
+    "win_positions": 11,
+    "loss_positions": 20
   }
 }

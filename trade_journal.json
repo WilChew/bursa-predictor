@@ -446,9 +446,14 @@
     "klse_buy_price": 1518.76,
     "max_price_during_hold": 0.77,
     "peak_day_actual": 1,
-    "status": "HOLDING",
-    "sell_date": null,
-    "sell_price": null
+    "status": "CLOSED",
+    "sell_date": "2026-12-29",
+    "sell_price": 0.76,
+    "hit_target": false,
+    "klse_sell_price": 1547.52,
+    "klse_ret_pct": 1.89,
+    "alpha_pct": -0.56,
+    "close_reason": "持有满预测 5 个交易日到期卖出"
   },
   {
     "id": "2026-12-22_0388.KL",
@@ -465,9 +470,14 @@
     "klse_buy_price": 1518.76,
     "max_price_during_hold": 0.675,
     "peak_day_actual": 1,
-    "status": "HOLDING",
-    "sell_date": null,
-    "sell_price": null
+    "status": "CLOSED",
+    "sell_date": "2026-12-29",
+    "sell_price": 0.675,
+    "hit_target": false,
+    "klse_sell_price": 1547.52,
+    "klse_ret_pct": 1.89,
+    "alpha_pct": -1.15,
+    "close_reason": "持有满预测 5 个交易日到期卖出"
   },
   {
     "id": "2026-12-22_8664.KL",
@@ -580,9 +590,14 @@
     "klse_buy_price": 1530.65,
     "max_price_during_hold": 1.04,
     "peak_day_actual": 1,
-    "status": "HOLDING",
-    "sell_date": null,
-    "sell_price": null
+    "status": "CLOSED",
+    "sell_date": "2026-12-29",
+    "sell_price": 1.02,
+    "hit_target": false,
+    "klse_sell_price": 1547.52,
+    "klse_ret_pct": 1.1,
+    "alpha_pct": -2.07,
+    "close_reason": "持有满预测 4 个交易日到期卖出"
   },
   {
     "id": "2026-12-23_0262.KL",
@@ -599,9 +614,14 @@
     "klse_buy_price": 1530.65,
     "max_price_during_hold": 0.425,
     "peak_day_actual": 0,
-    "status": "HOLDING",
-    "sell_date": null,
-    "sell_price": null
+    "status": "CLOSED",
+    "sell_date": "2026-12-29",
+    "sell_price": 0.365,
+    "hit_target": false,
+    "klse_sell_price": 1547.52,
+    "klse_ret_pct": 1.1,
+    "alpha_pct": -15.22,
+    "close_reason": "持有满预测 4 个交易日到期卖出"
   },
   {
     "id": "2026-12-23_3743.KL",
@@ -704,9 +724,14 @@
     "klse_buy_price": 1544.94,
     "max_price_during_hold": 5.66,
     "peak_day_actual": 0,
-    "status": "HOLDING",
-    "sell_date": null,
-    "sell_price": null
+    "status": "CLOSED",
+    "sell_date": "2026-12-29",
+    "sell_price": 5.57,
+    "hit_target": false,
+    "klse_sell_price": 1547.52,
+    "klse_ret_pct": 0.17,
+    "alpha_pct": -1.76,
+    "close_reason": "持有满预测 3 个交易日到期卖出"
   },
   {
     "id": "2026-12-24_8982.KL",
@@ -742,9 +767,14 @@
     "klse_buy_price": 1544.94,
     "max_price_during_hold": 1.02,
     "peak_day_actual": 0,
-    "status": "HOLDING",
-    "sell_date": null,
-    "sell_price": null
+    "status": "CLOSED",
+    "sell_date": "2026-12-29",
+    "sell_price": 0.995,
+    "hit_target": true,
+    "klse_sell_price": 1547.52,
+    "klse_ret_pct": 0.17,
+    "alpha_pct": -0.67,
+    "close_reason": "持有满预测 3 个交易日到期卖出"
   },
   {
     "id": "2026-12-24_5073.KL",
