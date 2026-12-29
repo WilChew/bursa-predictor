@@ -33,5 +33,32 @@
     "closed_count": 20,
     "actual_win_rate": 15.0,
     "reason": "胜率从 28.6% 降至 15.0%，自动回滚至 v1"
+  },
+  {
+    "timestamp": "2026-12-29 12:57:41 MYT",
+    "action": "CALIBRATED",
+    "version": 2,
+    "closed_count": 31,
+    "actual_win_rate": 25.8,
+    "avg_actual_ret": -3.3,
+    "changes": [
+      "概率修正 +0.0% → -6.0%",
+      "涨幅系数 1.0 → 0.92",
+      "天数偏移 0 → -1"
+    ],
+    "prev_params": {
+      "version": 1,
+      "updated_at": "2026-12-25 11:23:36 MYT",
+      "min_samples_required": 20,
+      "last_tuned_closed_count": 20,
+      "prob_scale": 1.0,
+      "prob_bias": 0.0,
+      "drift_scale": 1.0,
+      "peak_day_offset": 0,
+      "news_weight": 18.0,
+      "quant_prob_weight": 0.38,
+      "bt_win_weight": 0.14,
+      "last_closed_win_rate": null
+    }
   }
 ]
