@@ -2556,7 +2556,7 @@
           "prob_up_7d": 43.7,
           "expected_return_7d": 0.25,
           "predicted_up_days": 5,
-          "actual_chg_pct": 1.82,
+          "actual_chg_pct": -7.14,
           "status": "PENDING"
         },
         "4456.KL": {
@@ -2567,7 +2567,7 @@
           "prob_up_7d": 53.0,
           "expected_return_7d": 2.14,
           "predicted_up_days": 2,
-          "actual_chg_pct": 1.06,
+          "actual_chg_pct": 3.19,
           "status": "PENDING"
         },
         "1058.KL": {
@@ -2611,7 +2611,7 @@
           "prob_up_7d": 44.7,
           "expected_return_7d": 0.58,
           "predicted_up_days": 4,
-          "actual_chg_pct": 1.19,
+          "actual_chg_pct": 0.34,
           "status": "PENDING"
         },
         "7103.KL": {
@@ -2633,7 +2633,7 @@
           "prob_up_7d": 47.5,
           "expected_return_7d": 0.74,
           "predicted_up_days": 4,
-          "actual_chg_pct": 0.0,
+          "actual_chg_pct": 1.27,
           "status": "PENDING"
         },
         "3565.KL": {
@@ -2644,7 +2644,7 @@
           "prob_up_7d": 7.4,
           "expected_return_7d": -4.96,
           "predicted_up_days": 1,
-          "actual_chg_pct": -4.24,
+          "actual_chg_pct": -2.54,
           "status": "PENDING"
         },
         "6971.KL": {
@@ -2655,7 +2655,7 @@
           "prob_up_7d": 15.4,
           "expected_return_7d": -6.78,
           "predicted_up_days": 1,
-          "actual_chg_pct": -2.56,
+          "actual_chg_pct": -3.21,
           "status": "PENDING"
         },
         "0286.KL": {
@@ -2677,7 +2677,7 @@
           "prob_up_7d": 12.1,
           "expected_return_7d": -5.28,
           "predicted_up_days": 1,
-          "actual_chg_pct": -3.33,
+          "actual_chg_pct": 2.5,
           "status": "PENDING"
         },
         "1961.KL": {
@@ -2688,7 +2688,7 @@
           "prob_up_7d": 48.3,
           "expected_return_7d": 0.57,
           "predicted_up_days": 4,
-          "actual_chg_pct": 2.62,
+          "actual_chg_pct": 3.33,
           "status": "PENDING"
         },
         "0336.KL": {
@@ -2699,7 +2699,7 @@
           "prob_up_7d": 45.9,
           "expected_return_7d": 1.29,
           "predicted_up_days": 3,
-          "actual_chg_pct": 1.32,
+          "actual_chg_pct": 0.0,
           "status": "PENDING"
         },
         "5280.KL": {
@@ -2710,7 +2710,7 @@
           "prob_up_7d": 5.0,
           "expected_return_7d": -3.3,
           "predicted_up_days": 1,
-          "actual_chg_pct": 0.0,
+          "actual_chg_pct": 0.59,
           "status": "PENDING"
         },
         "5326.KL": {
@@ -2732,7 +2732,7 @@
           "prob_up_7d": 50.5,
           "expected_return_7d": 3.66,
           "predicted_up_days": 4,
-          "actual_chg_pct": 1.47,
+          "actual_chg_pct": 2.94,
           "status": "PENDING"
         },
         "5041.KL": {
@@ -2743,7 +2743,7 @@
           "prob_up_7d": 22.0,
           "expected_return_7d": -3.14,
           "predicted_up_days": 1,
-          "actual_chg_pct": 3.07,
+          "actual_chg_pct": -1.79,
           "status": "PENDING"
         },
         "3379.KL": {
@@ -2776,7 +2776,7 @@
           "prob_up_7d": 64.1,
           "expected_return_7d": 3.45,
           "predicted_up_days": 2,
-          "actual_chg_pct": 0.0,
+          "actual_chg_pct": 0.92,
           "status": "PENDING"
         },
         "5296.KL": {
@@ -2787,7 +2787,7 @@
           "prob_up_7d": 45.9,
           "expected_return_7d": 1.76,
           "predicted_up_days": 2,
-          "actual_chg_pct": 0.92,
+          "actual_chg_pct": 1.83,
           "status": "PENDING"
         }
       },
