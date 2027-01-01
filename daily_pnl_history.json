@@ -142,5 +142,17 @@
     "cumulative_return_pct": -0.46,
     "win_positions": 19,
     "loss_positions": 30
+  },
+  "2027-01-02": {
+    "date": "2027-01-02",
+    "holding_count": 21,
+    "closed_count": 52,
+    "invested_myr": 10063.5,
+    "daily_pnl_myr": 39.0,
+    "daily_pnl_pct": 1.74,
+    "cumulative_pnl_myr": -46.0,
+    "cumulative_return_pct": -0.46,
+    "win_positions": 19,
+    "loss_positions": 30
   }
 }
